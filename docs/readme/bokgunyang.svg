@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="돋보기를 든 복구냥 고양이">
+  <path d="M38 84 30 28l44 26q26-8 52 0l44-26-8 56q10 18 6 40-10 46-68 46t-68-46q-4-22 6-40z" fill="#1f9e8f"/>
+  <path d="M42 68 40 44l20 13zM158 68l2-24-20 13z" fill="#ffd9a8"/>
+  <ellipse cx="100" cy="128" rx="46" ry="32" fill="#fff6ea"/>
+  <circle cx="74" cy="102" r="9" fill="#14333a"/>
+  <circle cx="77" cy="99" r="3" fill="#fff"/>
+  <path d="M94 117h12l-6 7z" fill="#e8736a"/>
+  <path d="M100 124q-7 9-15 3M100 124q7 9 15 3" fill="none" stroke="#14333a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M60 122 26 116M60 132 28 138M140 122l34-6M140 132l32 6" stroke="#14333a" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="128" cy="100" r="24" fill="#dff4ff" fill-opacity=".85" stroke="#14333a" stroke-width="7"/>
+  <circle cx="128" cy="102" r="10" fill="#14333a"/>
+  <circle cx="132" cy="98" r="3.5" fill="#fff"/>
+  <path d="m146 117 24 28" stroke="#e8a13a" stroke-width="12" stroke-linecap="round"/>
+</svg>
