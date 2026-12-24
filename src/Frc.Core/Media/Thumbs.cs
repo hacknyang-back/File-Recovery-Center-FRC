@@ -5,90 +5,231 @@ using HackNyang.Frc.Jobs;
 using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Media;
-
 /// <summary>화면에 그릴 점들. 위에서 아래로, 한 점에 파랑 초록 빨강 3바이트다.</summary>
 public sealed record Picture(int Width, int Height, byte[] Bgr);
-
 /// <summary>
 /// 미리보기 그림. 복구한 파일은 믿을 수 없으므로 화면 프로그램이 직접 풀지 않는다.
 /// 권한을 뺀 FFmpeg 프로세스가 풀어 단순한 점 자료(BMP)로 바꾸고, 우리는 크기를 확인한 점만 읽는다.
 /// </summary>
 public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
 {
-    const int KeepCount = 600; public const long MaxPhoto = 200L << 20;
+    const int KeepCount = 600;
+    public const long MaxPhoto = 200L << 20;
     // 형식을 스스로 알아맞히게 두지 않는다. 다른 파일을 읽게 하는 재생 목록 같은 형식이 끼어들 수 있기 때문이다.
-    static readonly Dictionary<string, string> Demuxer = new() { [".jpg"] = "jpeg_pipe", [".jpeg"] = "jpeg_pipe", [".jpe"] = "jpeg_pipe", [".png"] = "png_pipe", [".gif"] = "gif", [".bmp"] = "bmp_pipe", [".webp"] = "webp_pipe", [".tif"] = "tiff_pipe", [".tiff"] = "tiff_pipe", [".psd"] = "psd_pipe", [".mp4"] = "mov", [".mov"] = "mov", [".m4v"] = "mov", [".3gp"] = "mov", [".avi"] = "avi", [".mkv"] = "matroska", [".webm"] = "matroska", [".mpg"] = "mpeg", [".mts"] = "mpegts", [".m2ts"] = "mpegts", [".wmv"] = "asf", [".flv"] = "flv" };
-    readonly Dictionary<(long, int, int), (Picture? P, long Used)> _have = []; readonly SemaphoreSlim _slots = new(3, 3); readonly CancellationTokenSource _life = new(); long _clock; int _running;
-
+    static readonly Dictionary<string, string> Demuxer = new()
+    {
+        [".jpg"] = "jpeg_pipe",
+        [".jpeg"] = "jpeg_pipe",
+        [".jpe"] = "jpeg_pipe",
+        [".png"] = "png_pipe",
+        [".gif"] = "gif",
+        [".bmp"] = "bmp_pipe",
+        [".webp"] = "webp_pipe",
+        [".tif"] = "tiff_pipe",
+        [".tiff"] = "tiff_pipe",
+        [".psd"] = "psd_pipe",
+        [".mp4"] = "mov",
+        [".mov"] = "mov",
+        [".m4v"] = "mov",
+        [".3gp"] = "mov",
+        [".avi"] = "avi",
+        [".mkv"] = "matroska",
+        [".webm"] = "matroska",
+        [".mpg"] = "mpeg",
+        [".mts"] = "mpegts",
+        [".m2ts"] = "mpegts",
+        [".wmv"] = "asf",
+        [".flv"] = "flv"
+    };
+    readonly Dictionary<(long, int, int), (Picture? P, long Used)> _have = [];
+    readonly SemaphoreSlim _slots = new(3, 3);
+    readonly CancellationTokenSource _life = new();
+    long _clock;
+    int _running;
     public static bool Can(Candidate c) => Demuxer.ContainsKey(c.Extension) && c.Size > 0 && (c.Kind == FileKind.Video || c.Size <= MaxPhoto);
-
-    public Picture? Peek(Candidate c, int side) { lock (_have) return _have.TryGetValue((c.Id, side, 0), out var h) ? h.P : null; }
+    public Picture? Peek(Candidate c, int side)
+    {
+        lock (_have)
+            return _have.TryGetValue((c.Id, side, 0), out var h) ? h.P : null;
+    }
 
     /// <summary>사진 한 장이나 영상의 한 장면. 못 만들면 null이고, 그 사실만으로 파일 상태를 바꾸지 않는다.</summary>
-    /// <param name="at">영상에서 몇 번째 장면인지(0부터 parts-1).</param>
+    /// <param name = "at">영상에서 몇 번째 장면인지(0부터 parts-1).</param>
     public async Task<Picture?> GetAsync(Candidate c, int side, int at, int parts, CancellationToken cancel)
     {
-        if (!Can(c) || !job.Readable(c)) return null; var key = (c.Id, side, at);
-        lock (_have) if (_have.TryGetValue(key, out var h)) { _have[key] = (h.P, ++_clock); return h.P; }
-        using var ct = CancellationTokenSource.CreateLinkedTokenSource(cancel, _life.Token); Interlocked.Increment(ref _running);
+        if (!Can(c) || !job.Readable(c))
+            return null;
+        var key = (c.Id, side, at);
+        lock (_have)
+            if (_have.TryGetValue(key, out var h))
+            {
+                _have[key] = (h.P, ++_clock);
+                return h.P;
+            }
+
+        using var ct = CancellationTokenSource.CreateLinkedTokenSource(cancel, _life.Token);
+        Interlocked.Increment(ref _running);
         try
         {
             await _slots.WaitAsync(ct.Token).ConfigureAwait(false);
             try
             {
-                lock (_have) if (_have.TryGetValue(key, out var h)) return h.P;
+                lock (_have)
+                    if (_have.TryGetValue(key, out var h))
+                        return h.P;
                 var p = await Make(c, side, at, parts, ct.Token).ConfigureAwait(false);
-                lock (_have) { _have[key] = (p, ++_clock); if (_have.Count > KeepCount) foreach (var k in _have.OrderBy(x => x.Value.Used).Take(KeepCount / 4).Select(x => x.Key).ToList()) _have.Remove(k); }
+                lock (_have)
+                {
+                    _have[key] = (p, ++_clock);
+                    if (_have.Count > KeepCount)
+                        foreach (var k in _have.OrderBy(x => x.Value.Used).Take(KeepCount / 4).Select(x => x.Key).ToList())
+                            _have.Remove(k);
+                }
+
                 return p;
             }
-            finally { _slots.Release(); }
+            finally
+            {
+                _slots.Release();
+            }
         }
-        catch (OperationCanceledException) { return null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Native.SqliteException or System.ComponentModel.Win32Exception) { return null; }
-        finally { Interlocked.Decrement(ref _running); }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Native.SqliteException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _running);
+        }
     }
 
     async Task<Picture?> Make(Candidate c, int side, int at, int parts, CancellationToken cancel)
     {
-        var ws = job.Ws; string file, dir = ws.EngineDir("thumb"); string? temp = null;
+        var ws = job.Ws;
+        string file, dir = ws.EngineDir("thumb");
+        string? temp = null;
         try
         {
-            if (c.Stage is not null) file = ws.Full(c.Stage);
-            else if (c.Kind == FileKind.Video) { if (Safety.WriteGuard.FreeSpace(ws.Path) is long free && free < c.Size + (2L << 30)) return null; (file, _) = await job.Extractor.StageAsync(c, null, cancel).ConfigureAwait(false); }
-            else { string rel = $@"cache\{c.Id}-{Guid.NewGuid():N}.dat"; temp = ws.Full(rel); await using (var f = ws.Root.Create(rel)) await job.Extractor.CopyAsync(c, f, null, cancel).ConfigureAwait(false); file = temp; }
-            var args = new List<string> { "-nostdin", "-hide_banner", "-v", "error", "-threads", "2", "-protocol_whitelist", "file,pipe" };
-            double when = c.Duration > 0 && parts > 1 ? c.Duration * (at + 0.5) / parts : 0; if (when > 0) args.AddRange(["-ss", when.ToString("0.###", CultureInfo.InvariantCulture)]);
+            if (c.Stage is not null)
+                file = ws.Full(c.Stage);
+            else if (c.Kind == FileKind.Video)
+            {
+                if (Safety.WriteGuard.FreeSpace(ws.Path) is long free && free < c.Size + (2L << 30))
+                    return null;
+                (file, _) = await job.Extractor.StageAsync(c, null, cancel).ConfigureAwait(false);
+            }
+            else
+            {
+                string rel = $@"cache\{c.Id}-{Guid.NewGuid():N}.dat";
+                temp = ws.Full(rel);
+                await using (var f = ws.Root.Create(rel))
+                    await job.Extractor.CopyAsync(c, f, null, cancel).ConfigureAwait(false);
+                file = temp;
+            }
+
+            var args = new List<string>
+            {
+                "-nostdin",
+                "-hide_banner",
+                "-v",
+                "error",
+                "-threads",
+                "2",
+                "-protocol_whitelist",
+                "file,pipe"
+            };
+            double when = c.Duration > 0 && parts > 1 ? c.Duration * (at + 0.5) / parts : 0;
+            if (when > 0)
+                args.AddRange(["-ss", when.ToString("0.###", CultureInfo.InvariantCulture)]);
             args.AddRange(["-f", Demuxer[c.Extension], "-i", file, "-map", "0:v:0", "-frames:v", "1", "-vf", $"scale=w='min({side},iw)':h='min({side},ih)':force_original_aspect_ratio=decrease", "-pix_fmt", "bgr24", "-c:v", "bmp", "-f", "image2pipe", "-"]);
             using var m = new MemoryStream();
-            var r = await EngineProcess.RunAsync(new EngineSpec(job.Engines.Ffmpeg, args, dir) { TimeLimit = TimeSpan.FromSeconds(40), StallLimit = TimeSpan.FromSeconds(20), MemoryLimit = 1L << 30 }, async (s, t) => { var b = new byte[1 << 16]; int n; while ((n = await s.ReadAsync(b, t).ConfigureAwait(false)) > 0) if (m.Length + n <= 64 << 20) m.Write(b, 0, n); }, cancel).ConfigureAwait(false);
-            cancel.ThrowIfCancellationRequested(); return Bmp(m.GetBuffer().AsSpan(0, (int)m.Length), side);
+            var r = await EngineProcess.RunAsync(new EngineSpec(job.Engines.Ffmpeg, args, dir) { TimeLimit = TimeSpan.FromSeconds(40), StallLimit = TimeSpan.FromSeconds(20), MemoryLimit = 1L << 30 }, async (s, t) =>
+            {
+                var b = new byte[1 << 16];
+                int n;
+                while ((n = await s.ReadAsync(b, t).ConfigureAwait(false)) > 0)
+                    if (m.Length + n <= 64 << 20)
+                        m.Write(b, 0, n);
+            }, cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            return Bmp(m.GetBuffer().AsSpan(0, (int)m.Length), side);
         }
-        finally { ws.Clean(dir); if (temp is not null) try { File.Delete(temp); } catch (IOException) { } }
+        finally
+        {
+            ws.Clean(dir);
+            if (temp is not null)
+                try
+                {
+                    File.Delete(temp);
+                }
+                catch (IOException)
+                {
+                }
+        }
     }
 
     /// <summary>FFmpeg가 쓴 24비트 BMP만 읽는다. 크기와 길이가 맞지 않으면 그리지 않는다.</summary>
     internal static Picture? Bmp(ReadOnlySpan<byte> b, int side)
     {
-        if (b.Length < 54 || b[0] != 'B' || b[1] != 'M') return null;
+        if (b.Length < 54 || b[0] != 'B' || b[1] != 'M')
+            return null;
         int off = BinaryPrimitives.ReadInt32LittleEndian(b[10..]), w = BinaryPrimitives.ReadInt32LittleEndian(b[18..]), h = BinaryPrimitives.ReadInt32LittleEndian(b[22..]), bits = BinaryPrimitives.ReadInt16LittleEndian(b[28..]), pack = BinaryPrimitives.ReadInt32LittleEndian(b[30..]);
-        bool down = h < 0; if (h == int.MinValue) return null; h = Math.Abs(h); if (w < 1 || h < 1 || w > side || h > side || bits != 24 || pack != 0 || off < 54) return null;
-        int row = (w * 3 + 3) / 4 * 4; if ((long)off + (long)row * h > b.Length) return null; var px = new byte[w * 3 * h];
-        for (int y = 0; y < h; y++) b.Slice(off + row * (down ? y : h - 1 - y), w * 3).CopyTo(px.AsSpan(y * w * 3)); return new Picture(w, h, px);
+        bool down = h < 0;
+        if (h == int.MinValue)
+            return null;
+        h = Math.Abs(h);
+        if (w < 1 || h < 1 || w > side || h > side || bits != 24 || pack != 0 || off < 54)
+            return null;
+        int row = (w * 3 + 3) / 4 * 4;
+        if ((long)off + (long)row * h > b.Length)
+            return null;
+        var px = new byte[w * 3 * h];
+        for (int y = 0; y < h; y++)
+            b.Slice(off + row * (down ? y : h - 1 - y), w * 3).CopyTo(px.AsSpan(y * w * 3));
+        return new Picture(w, h, px);
     }
 
     /// <summary>글자 파일의 앞부분. 풀거나 실행하는 것이 없으므로 직접 읽는다.</summary>
     public async Task<string?> TextAsync(Candidate c, CancellationToken cancel)
     {
-        if (c.Extension is not (".txt" or ".csv" or ".md" or ".log" or ".json" or ".xml") || c.Size == 0 || !job.Readable(c)) return null;
+        if (c.Extension is not (".txt" or ".csv" or ".md" or ".log" or ".json" or ".xml") || c.Size == 0 || !job.Readable(c))
+            return null;
         try
         {
-            using var m = new MemoryStream(); var head = new Candidate { Id = c.Id, Engine = c.Engine, Stage = c.Stage, Size = c.Size, Inode = c.Inode, FsOffset = c.FsOffset, Marks = c.Marks, Name = c.Name }; if (c.Size > 1 << 20) return null;
-            await job.Extractor.CopyAsync(head, m, null, cancel).ConfigureAwait(false); byte[] b = m.ToArray(); int n = Math.Min(b.Length, 6000);
+            using var m = new MemoryStream();
+            var head = new Candidate
+            {
+                Id = c.Id,
+                Engine = c.Engine,
+                Stage = c.Stage,
+                Size = c.Size,
+                Inode = c.Inode,
+                FsOffset = c.FsOffset,
+                Marks = c.Marks,
+                Name = c.Name
+            };
+            if (c.Size > 1 << 20)
+                return null;
+            await job.Extractor.CopyAsync(head, m, null, cancel).ConfigureAwait(false);
+            byte[] b = m.ToArray();
+            int n = Math.Min(b.Length, 6000);
             string s = b is [0xFF, 0xFE, ..] ? System.Text.Encoding.Unicode.GetString(b, 2, n - 2 & ~1) : System.Text.Encoding.UTF8.GetString(b, 0, n);
             return string.Concat(s.Take(3000).Select(ch => ch is '\n' or '\t' ? ch : ch == '\r' ? '\0' : char.IsControl(ch) || JobReport.SafeText(ch.ToString()) == "□" ? '·' : ch)).Replace("\0", "");
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
-    public async ValueTask DisposeAsync() { _life.Cancel(); for (int i = 0; i < 100 && Volatile.Read(ref _running) > 0; i++) await Task.Delay(100).ConfigureAwait(false); }
+    public async ValueTask DisposeAsync()
+    {
+        _life.Cancel();
+        for (int i = 0; i < 100 && Volatile.Read(ref _running) > 0; i++)
+            await Task.Delay(100).ConfigureAwait(false);
+    }
 }

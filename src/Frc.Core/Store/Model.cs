@@ -1,21 +1,76 @@
 namespace HackNyang.Frc.Store;
 
-public enum Engine { Tsk = 1, PhotoRec = 2, ExFatChain = 3 }
-public enum FileKind { Photo, Video, Document, Audio, Archive, Other }
+public enum Engine
+{
+    Tsk = 1,
+    PhotoRec = 2,
+    ExFatChain = 3
+}
+
+public enum FileKind
+{
+    Photo,
+    Video,
+    Document,
+    Audio,
+    Archive,
+    Other
+}
+
 /// <summary>이름과 내용이 원래 한 파일이었는지. NTFS 기록은 확인됨, FAT32와 exFAT의 지운 파일은 추정.</summary>
-public enum NameState { Confirmed, Guessed, None }
+public enum NameState
+{
+    Confirmed,
+    Guessed,
+    None
+}
 
 /// <summary>어디까지 검사했는지 적는 내부 8단계.</summary>
-public enum CheckState { NotChecked, FormatOnly, PreviewOnly, SamplePassed, FullPassed, PartlyDamaged, CannotOpen, CannotCheck }
+public enum CheckState
+{
+    NotChecked,
+    FormatOnly,
+    PreviewOnly,
+    SamplePassed,
+    FullPassed,
+    PartlyDamaged,
+    CannotOpen,
+    CannotCheck
+}
+
 /// <summary>화면에 보이는 상태는 이 셋뿐이다.</summary>
-public enum Shown { Passed, Suspect, Unknown }
-public enum Relation { SameStart, SameStartAndSize, SameExtents, SameContent }
+public enum Shown
+{
+    Passed,
+    Suspect,
+    Unknown
+}
+
+public enum Relation
+{
+    SameStart,
+    SameStartAndSize,
+    SameExtents,
+    SameContent
+}
 
 [Flags]
-public enum Mark { None = 0, OverlapsLive = 1, StartReused = 2, NameReused = 4, Skipped = 8, Risky = 16, AllZero = 32, OverlapsDeleted = 64, ChecksumOk = 128, LiveCopy = 256, ChainFound = 512 }
+public enum Mark
+{
+    None = 0,
+    OverlapsLive = 1,
+    StartReused = 2,
+    NameReused = 4,
+    Skipped = 8,
+    Risky = 16,
+    AllZero = 32,
+    OverlapsDeleted = 64,
+    ChecksumOk = 128,
+    LiveCopy = 256,
+    ChainFound = 512
+}
 
 public readonly record struct Extent(long Start, long Length);
-
 public sealed class Candidate
 {
     public long Id { get; set; }
@@ -59,7 +114,12 @@ public sealed class Candidate
         CheckState.PartlyDamaged or CheckState.CannotOpen => Shown.Suspect,
         _ => Shown.Unknown,
     };
-    public static string Label(Shown s) => s switch { Shown.Passed => "검사 통과", Shown.Suspect => "손상 의심", _ => "확인 못 함" };
+    public static string Label(Shown s) => s switch
+    {
+        Shown.Passed => "검사 통과",
+        Shown.Suspect => "손상 의심",
+        _ => "확인 못 함"
+    };
 }
 
 public static class Kinds
@@ -68,7 +128,12 @@ public static class Kinds
     static Dictionary<string, FileKind> Build()
     {
         var d = new Dictionary<string, FileKind>(StringComparer.OrdinalIgnoreCase);
-        void Add(FileKind k, string list) { foreach (var e in list.Split(' ')) d["." + e] = k; }
+        void Add(FileKind k, string list)
+        {
+            foreach (var e in list.Split(' '))
+                d["." + e] = k;
+        }
+
         Add(FileKind.Photo, "jpg jpeg jpe png gif bmp tif tiff webp heic heif avif cr2 cr3 crw nef nrw arw srf sr2 raf orf rw2 dng pef srw x3f psd svg ico");
         Add(FileKind.Video, "mp4 mov m4v mkv avi wmv webm mpg mpeg mts m2ts ts 3gp 3g2 flv vob mxf insv lrv braw");
         Add(FileKind.Document, "pdf doc docx xls xlsx ppt pptx hwp hwpx txt rtf csv md odt ods odp epub html htm xml json log docm xlsm pptm eml msg");
@@ -76,6 +141,15 @@ public static class Kinds
         Add(FileKind.Archive, "zip 7z rar gz bz2 xz tar cab iso jar apk");
         return d;
     }
+
     public static FileKind Of(string name) => Map.GetValueOrDefault(Path.GetExtension(name), FileKind.Other);
-    public static string Label(FileKind k) => k switch { FileKind.Photo => "사진", FileKind.Video => "영상", FileKind.Document => "문서", FileKind.Audio => "음악", FileKind.Archive => "압축", _ => "기타" };
+    public static string Label(FileKind k) => k switch
+    {
+        FileKind.Photo => "사진",
+        FileKind.Video => "영상",
+        FileKind.Document => "문서",
+        FileKind.Audio => "음악",
+        FileKind.Archive => "압축",
+        _ => "기타"
+    };
 }

@@ -7,9 +7,21 @@ using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Jobs;
 
-public enum JobPhase { Idle, Copying, Quick, Deep }
+public enum JobPhase
+{
+    Idle,
+    Copying,
+    Quick,
+    Deep
+}
+
 /// <summary>다시 열었을 때 보여 주는 상태. 멈춘 검색을 이어 하지는 않는다.</summary>
-public enum JobStatus { Stopped, Kept, DeviceStopped }
+public enum JobStatus
+{
+    Stopped,
+    Kept,
+    DeviceStopped
+}
 
 /// <summary>
 /// 작업 하나. 화면은 이 클래스만 부른다. 검색은 한 번에 하나만 돌고, 검사와 미리보기는 뒤에서 함께 돈다.
@@ -17,8 +29,14 @@ public enum JobStatus { Stopped, Kept, DeviceStopped }
 /// </summary>
 public sealed class RecoveryJob : IAsyncDisposable
 {
-    readonly FileStream _lock; readonly CancellationTokenSource _life = new(); readonly SemaphoreSlim _search = new(1, 1), _big = new(1, 1); readonly SemaphoreSlim _wake = new(0, 1);
-    CancellationTokenSource? _stop; Task _checking = Task.CompletedTask; readonly List<Task> _side = []; SourceReader? _source;
+    readonly FileStream _lock;
+    readonly CancellationTokenSource _life = new();
+    readonly SemaphoreSlim _search = new(1, 1), _big = new(1, 1);
+    readonly SemaphoreSlim _wake = new(0, 1);
+    CancellationTokenSource? _stop;
+    Task _checking = Task.CompletedTask;
+    readonly List<Task> _side = [];
+    SourceReader? _source;
     public EngineCatalog Engines { get; }
     public Workspace Ws { get; }
     public JobStore Store => Ws.Store;
@@ -39,161 +57,410 @@ public sealed class RecoveryJob : IAsyncDisposable
     public TimeSpan QuickTook { get; private set; }
     public long CheckingLeft { get; private set; }
     /// <summary>결과가 바뀔 때마다 커진다. 화면은 이 수가 달라졌을 때만 다시 읽는다.</summary>
-    public long Version => Interlocked.Read(ref _version); long _version;
-    void Touch() => Interlocked.Increment(ref _version);
+    public long Version => Interlocked.Read(ref _version);
 
+    long _version;
+    void Touch() => Interlocked.Increment(ref _version);
     /// <summary>원본을 지금 읽어도 되는지. 아니면 까닭을 돌려준다.</summary>
     public string? SourceBlocked => _source is null ? "원본이 연결돼 있지 않습니다. 원본을 연결하고 작업을 다시 열어 주세요." : _source.IsDevice && Phase == JobPhase.Deep ? "정밀 검색이 끝나면 미리 볼 수 있습니다." : null;
+
     public bool Readable(Candidate c) => c.Stage is not null || SourceBlocked is null;
     public bool HasSource => _source is not null;
     public bool NeedsCopy => Plan.Method == Method.Preserve && Store.Get("image_sha256") is null;
 
     RecoveryJob(EngineCatalog engines, WriteGuard guard, string folder, JobPlan? plan)
     {
-        Engines = engines; Ws = new Workspace(guard, folder);
+        Engines = engines;
+        Ws = new Workspace(guard, folder);
         try
         {
-            try { _lock = new FileStream(Path.Combine(Ws.Path, "using.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose); }
-            catch (IOException) { throw new IOException("이 작업은 다른 복구냥 창에서 열려 있습니다."); }
-            if (plan is not null) { Ws.Store.Set("plan", plan.ToJson()); Ws.Store.Set("created", DateTime.UtcNow.ToString("O")); SetStatus(JobStatus.Stopped); }
+            try
+            {
+                _lock = new FileStream(Path.Combine(Ws.Path, "using.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            }
+            catch (IOException)
+            {
+                throw new IOException("이 작업은 다른 복구냥 창에서 열려 있습니다.");
+            }
+
+            if (plan is not null)
+            {
+                Ws.Store.Set("plan", plan.ToJson());
+                Ws.Store.Set("created", DateTime.UtcNow.ToString("O"));
+                SetStatus(JobStatus.Stopped);
+            }
+
             Plan = plan ?? JobPlan.FromJson(Ws.Store.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
-            Extractor = new Extractor(engines, () => _source ?? throw new IOException("원본이 연결돼 있지 않습니다."), Ws); Checker = new Checker(engines, Extractor, Ws); Thumbs = new Thumbs(this); View = Store.OpenView(); try { Queries = Store.OpenView(); } catch { View.Dispose(); throw; }
+            Extractor = new Extractor(engines, () => _source ?? throw new IOException("원본이 연결돼 있지 않습니다."), Ws);
+            Checker = new Checker(engines, Extractor, Ws);
+            Thumbs = new Thumbs(this);
+            View = Store.OpenView();
+            try
+            {
+                Queries = Store.OpenView();
+            }
+            catch
+            {
+                View.Dispose();
+                throw;
+            }
         }
-        catch { _lock?.Dispose(); Ws.Dispose(); throw; }
+        catch
+        {
+            _lock?.Dispose();
+            Ws.Dispose();
+            throw;
+        }
     }
 
     public static RecoveryJob Create(EngineCatalog engines, IDiskLocator locator, IDeviceCatalog devices, string folder, JobPlan plan)
     {
-        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(f => !(plan.Practice && Path.GetFileName(f) == Learn.Practice.FileName))) throw new IOException("작업 폴더가 비어 있지 않습니다.");
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(f => !(plan.Practice && Path.GetFileName(f) == Learn.Practice.FileName)))
+            throw new IOException("작업 폴더가 비어 있지 않습니다.");
         var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), folder, plan);
-        try { if (!job.NeedsCopy) job.OpenSource(devices); job.StartChecking(); return job; } catch { job.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
+        try
+        {
+            if (!job.NeedsCopy)
+                job.OpenSource(devices);
+            job.StartChecking();
+            return job;
+        }
+        catch
+        {
+            job.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
     }
 
     /// <summary>지난 작업을 다시 연다. 원본이 없거나 바뀌었으면 이미 꺼내 둔 파일만 볼 수 있다.</summary>
     public static RecoveryJob Open(EngineCatalog engines, IDiskLocator locator, IDeviceCatalog devices, string folder)
     {
-        if (!File.Exists(Path.Combine(folder, "job.db"))) throw new IOException("작업 폴더가 아닙니다.");
-        JobPlan plan; using (var db = new JobStore(Path.Combine(folder, "job.db"))) plan = JobPlan.FromJson(db.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
+        if (!File.Exists(Path.Combine(folder, "job.db")))
+            throw new IOException("작업 폴더가 아닙니다.");
+        JobPlan plan;
+        using (var db = new JobStore(Path.Combine(folder, "job.db")))
+            plan = JobPlan.FromJson(db.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
         var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), folder, null);
-        try { try { if (!job.NeedsCopy) job.OpenSource(devices); } catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException) { job.Store.Log("source", "원본을 열지 못함 " + e.GetType().Name); } job.StartChecking(); return job; }
-        catch { job.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
+        try
+        {
+            try
+            {
+                if (!job.NeedsCopy)
+                    job.OpenSource(devices);
+            }
+            catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                job.Store.Log("source", "원본을 열지 못함 " + e.GetType().Name);
+            }
+
+            job.StartChecking();
+            return job;
+        }
+        catch
+        {
+            job.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
     }
 
     void OpenSource(IDeviceCatalog devices)
     {
-        if (Plan.Method == Method.Preserve) { _source = SourceReader.OpenImage(Ws.Full(Imager.FileName)); return; }
+        if (Plan.Method == Method.Preserve)
+        {
+            _source = SourceReader.OpenImage(Ws.Full(Imager.FileName));
+            return;
+        }
+
         if (Plan.ImagePath is { } image)
         {
             var s = SourceReader.OpenImage(image);
-            if (s.Length != Plan.SourceLength || File.GetLastWriteTimeUtc(image) != Plan.ImageTime) { s.Dispose(); throw new IOException("이미지 파일이 작업을 만든 뒤에 바뀌었습니다."); }
-            _source = s; return;
+            if (s.Length != Plan.SourceLength || File.GetLastWriteTimeUtc(image) != Plan.ImageTime)
+            {
+                s.Dispose();
+                throw new IOException("이미지 파일이 작업을 만든 뒤에 바뀌었습니다.");
+            }
+
+            _source = s;
+            return;
         }
+
         var d = devices.List().FirstOrDefault(d => d.Fingerprint == Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
         string letter = Plan.Letter ?? d.Volumes.FirstOrDefault(v => v.Letter is not null)?.Letter ?? throw new IOException("드라이브 문자가 없는 장치는 원본 보존 복구로만 찾을 수 있습니다.");
-        if (!d.Volumes.Any(v => v.Letter == letter)) throw new IOException("드라이브 문자가 바뀌었습니다.");
+        if (!d.Volumes.Any(v => v.Letter == letter))
+            throw new IOException("드라이브 문자가 바뀌었습니다.");
         _source = SourceReader.OpenVolume(letter[0], Plan.SourceLength, Plan.SectorSize);
     }
 
     void SetStatus(JobStatus s) => Ws.Store.Set("status", s.ToString());
-
     async Task<T> Searching<T>(JobPhase phase, Func<CancellationToken, Task<T>> work)
     {
-        if (!await _search.WaitAsync(0).ConfigureAwait(false)) throw new InvalidOperationException("이미 검색하는 중입니다.");
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_life.Token); _stop = stop; Phase = phase; PhaseStarted = DateTime.UtcNow; Touch(); using var awake = new KeepAwake();
-        try { return await Task.Run(() => work(stop.Token), CancellationToken.None).ConfigureAwait(false); }
-        finally { _stop = null; Phase = JobPhase.Idle; Touch(); _search.Release(); Wake(); }
+        if (!await _search.WaitAsync(0).ConfigureAwait(false))
+            throw new InvalidOperationException("이미 검색하는 중입니다.");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
+        _stop = stop;
+        Phase = phase;
+        PhaseStarted = DateTime.UtcNow;
+        Touch();
+        using var awake = new KeepAwake();
+        try
+        {
+            return await Task.Run(() => work(stop.Token), CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _stop = null;
+            Phase = JobPhase.Idle;
+            Touch();
+            _search.Release();
+            Wake();
+        }
     }
 
-    public void StopSearch() { try { _stop?.Cancel(); } catch (ObjectDisposedException) { } }
+    public void StopSearch()
+    {
+        try
+        {
+            _stop?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 
     /// <summary>원본 보존 복구의 첫 단계. 끝나면 그 뒤로는 복사본만 읽는다.</summary>
     public Task<ImageResult> CopyAsync(IBlockWalk walk) => Searching(JobPhase.Copying, async ct =>
     {
-        var r = await Imager.CopyAsync(walk, Ws, new Direct<ImageProgress>(p => { CopyProgress = p; Touch(); }), ct).ConfigureAwait(false);
-        if (r.End == ImageEnd.Completed) _source = SourceReader.OpenImage(Ws.Full(Imager.FileName)); else if (r.End is ImageEnd.ReadErrors or ImageEnd.Disconnected) SetStatus(JobStatus.DeviceStopped);
+        var r = await Imager.CopyAsync(walk, Ws, new Direct<ImageProgress>(p =>
+        {
+            CopyProgress = p;
+            Touch();
+        }), ct).ConfigureAwait(false);
+        if (r.End == ImageEnd.Completed)
+            _source = SourceReader.OpenImage(Ws.Full(Imager.FileName));
+        else if (r.End is ImageEnd.ReadErrors or ImageEnd.Disconnected)
+            SetStatus(JobStatus.DeviceStopped);
         return r;
     });
-
     public Task<QuickResult> QuickAsync() => Searching(JobPhase.Quick, async ct =>
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew(); if (Store.Get("quick") is not null) throw new InvalidOperationException("빠른 검색은 이미 했습니다.");
-        var r = await QuickSearch.RunAsync(Engines, Source(), Ws, new Direct<long>(n => { QuickFound = n; Touch(); }), ct).ConfigureAwait(false);
-        Store.FailOverwritten(); Quick = r; QuickFound = r.Found; QuickTook = clock.Elapsed; Store.Set("quick", r.Message); Store.Set("quick_none", r.NoFileSystem ? "1" : null); if (r.Partitions.Any(p => p.IsFat || p.IsExFat)) Store.Set("guessed_names", "1"); SetStatus(JobStatus.Kept); return r;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (Store.Get("quick") is not null)
+            throw new InvalidOperationException("빠른 검색은 이미 했습니다.");
+        var r = await QuickSearch.RunAsync(Engines, Source(), Ws, new Direct<long>(n =>
+        {
+            QuickFound = n;
+            Touch();
+        }), ct).ConfigureAwait(false);
+        Store.FailOverwritten();
+        Quick = r;
+        QuickFound = r.Found;
+        QuickTook = clock.Elapsed;
+        Store.Set("quick", r.Message);
+        Store.Set("quick_none", r.NoFileSystem ? "1" : null);
+        if (r.Partitions.Any(p => p.IsFat || p.IsExFat))
+            Store.Set("guessed_names", "1");
+        SetStatus(JobStatus.Kept);
+        return r;
     });
-
     /// <summary>정밀 검색. 이어하기가 없으므로 다시 하면 앞서 정밀 검색으로 찾은 목록을 비우고 처음부터 한다.</summary>
     public Task<CarveResult> DeepAsync(IReadOnlyCollection<FileKind> kinds) => Searching(JobPhase.Deep, async ct =>
     {
-        if (Store.Count(Engine.PhotoRec) > 0) { Store.Remove(Engine.PhotoRec); foreach (string old in Directory.GetDirectories(Path.Combine(Ws.Path, "engine"), "photorec-*")) Ws.Clean(old); }
-        DeepProgress = null; Deep = null; var r = await new PhotoRecEngine(Engines).RunAsync(Source(), Ws, kinds, new Direct<CarveProgress>(p => { DeepProgress = p; Touch(); Wake(); }), ct).ConfigureAwait(false);
-        Deep = r; Store.Set("deep", r.Message); Store.Set("deep_end", r.End.ToString()); SetStatus(r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept); return r;
+        if (Store.Count(Engine.PhotoRec) > 0)
+        {
+            Store.Remove(Engine.PhotoRec);
+            foreach (string old in Directory.GetDirectories(Path.Combine(Ws.Path, "engine"), "photorec-*"))
+                Ws.Clean(old);
+        }
+
+        DeepProgress = null;
+        Deep = null;
+        var r = await new PhotoRecEngine(Engines).RunAsync(Source(), Ws, kinds, new Direct<CarveProgress>(p =>
+        {
+            DeepProgress = p;
+            Touch();
+            Wake();
+        }), ct).ConfigureAwait(false);
+        Deep = r;
+        Store.Set("deep", r.Message);
+        Store.Set("deep_end", r.End.ToString());
+        SetStatus(r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
+        return r;
     });
     SourceReader Source() => _source ?? throw new IOException("원본이 연결돼 있지 않습니다.");
-
     // ── 뒤에서 도는 검사 ──
-    void Wake() { try { if (_wake.CurrentCount == 0) _wake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { } }
+    void Wake()
+    {
+        try
+        {
+            if (_wake.CurrentCount == 0)
+                _wake.Release();
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
     void StartChecking() => _checking = Task.Run(async () =>
     {
-        var tried = new HashSet<long>(); var ct = _life.Token;
+        var tried = new HashSet<long>();
+        var ct = _life.Token;
         try
         {
             for (; ; )
             {
-                var ids = Store.Unchecked(null, Checker.InMemory, Checker.Automatic).Concat(Store.Unchecked(null, long.MaxValue, [.. Checker.Automatic.Where(Checker.IsVideo)])).Distinct().Where(i => !tried.Contains(i)).ToList(); CheckingLeft = ids.Count;
+                var ids = Store.Unchecked(null, Checker.InMemory, Checker.Automatic).Concat(Store.Unchecked(null, long.MaxValue, [.. Checker.Automatic.Where(Checker.IsVideo)])).Distinct().Where(i => !tried.Contains(i)).ToList();
+                CheckingLeft = ids.Count;
                 await Parallel.ForEachAsync(ids, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 4, 1, 4), CancellationToken = ct }, async (id, t) =>
                 {
-                    if (Store.Find(id) is { } c && Readable(c)) { lock (tried) tried.Add(id); await CheckOne(c, false, null, t).ConfigureAwait(false); }
+                    if (Store.Find(id) is { } c && Readable(c))
+                    {
+                        lock (tried)
+                            tried.Add(id);
+                        await CheckOne(c, false, null, t).ConfigureAwait(false);
+                    }
+
                     CheckingLeft = Math.Max(0, CheckingLeft - 1);
                 }).ConfigureAwait(false);
-                CheckingLeft = 0; await _wake.WaitAsync(TimeSpan.FromSeconds(Phase == JobPhase.Idle ? 30 : 2), ct).ConfigureAwait(false);
+                CheckingLeft = 0;
+                await _wake.WaitAsync(TimeSpan.FromSeconds(Phase == JobPhase.Idle ? 30 : 2), ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception e) when (e is Native.SqliteException or ObjectDisposedException) { }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e) when (e is Native.SqliteException or ObjectDisposedException)
+        {
+        }
     });
-
     async Task<CheckResult> CheckOne(Candidate c, bool full, IProgress<double>? p, CancellationToken ct)
     {
-        bool heavy = c.Size > 32 << 20; if (heavy) await _big.WaitAsync(ct).ConfigureAwait(false); // 큰 파일은 한 번에 하나만 메모리에 올린다
-        try { var r = await Checker.CheckAsync(c, full, p, ct).ConfigureAwait(false); Touch(); return r; } finally { if (heavy) _big.Release(); }
+        bool heavy = c.Size > 32 << 20;
+        if (heavy)
+            await _big.WaitAsync(ct).ConfigureAwait(false); // 큰 파일은 한 번에 하나만 메모리에 올린다
+        try
+        {
+            var r = await Checker.CheckAsync(c, full, p, ct).ConfigureAwait(false);
+            Touch();
+            return r;
+        }
+        finally
+        {
+            if (heavy)
+                _big.Release();
+        }
     }
 
     /// <summary>고른 파일을 끝까지 검사한다. 이미 끝까지 본 파일은 건너뛴다.</summary>
     public async Task<int> CheckFullyAsync(IReadOnlyList<long> ids, IProgress<(int Done, int Total, double Part)>? progress, CancellationToken cancel)
     {
-        using var ct = CancellationTokenSource.CreateLinkedTokenSource(cancel, _life.Token); using var awake = new KeepAwake(); int done = 0;
+        using var ct = CancellationTokenSource.CreateLinkedTokenSource(cancel, _life.Token);
+        using var awake = new KeepAwake();
+        int done = 0;
         for (int i = 0; i < ids.Count; i++)
         {
-            ct.Token.ThrowIfCancellationRequested(); progress?.Report((i, ids.Count, 0)); var c = Store.Find(ids[i]); if (c is null || !NeedsFull(c) || !Readable(c)) continue;
-            await Task.Run(() => CheckOne(c, true, new Direct<double>(d => progress?.Report((i, ids.Count, d))), ct.Token), CancellationToken.None).ConfigureAwait(false); done++;
+            ct.Token.ThrowIfCancellationRequested();
+            progress?.Report((i, ids.Count, 0));
+            var c = Store.Find(ids[i]);
+            if (c is null || !NeedsFull(c) || !Readable(c))
+                continue;
+            await Task.Run(() => CheckOne(c, true, new Direct<double>(d => progress?.Report((i, ids.Count, d))), ct.Token), CancellationToken.None).ConfigureAwait(false);
+            done++;
         }
-        progress?.Report((ids.Count, ids.Count, 0)); return done;
-    }
-    public static bool NeedsFull(Candidate c) => c.State is CheckState.NotChecked or CheckState.FormatOnly or CheckState.PreviewOnly && Checker.HasFull(c.Extension) && c.Size > 0;
 
+        progress?.Report((ids.Count, ids.Count, 0));
+        return done;
+    }
+
+    public static bool NeedsFull(Candidate c) => c.State is CheckState.NotChecked or CheckState.FormatOnly or CheckState.PreviewOnly && Checker.HasFull(c.Extension) && c.Size > 0;
     public Task<SaveResult> SaveAsync(string folder, IReadOnlyList<long> ids, SaveOptions o, IProgress<SaveProgress>? p, CancellationToken ct) => Task.Run(async () =>
     {
-        using var awake = new KeepAwake(); var r = await new Saver(Extractor, Ws).SaveAsync(folder, ids, o, p, ct).ConfigureAwait(false); Touch(); if (r.End == SaveEnd.Completed && r.Failed == 0) Store.Set("saved_all", "1"); return r;
+        using var awake = new KeepAwake();
+        var r = await new Saver(Extractor, Ws).SaveAsync(folder, ids, o, p, ct).ConfigureAwait(false);
+        Touch();
+        if (r.End == SaveEnd.Completed && r.Failed == 0)
+            Store.Set("saved_all", "1");
+        return r;
     }, CancellationToken.None);
-
     /// <summary>작업 정리의 기본값. 검색이 다 끝났고 고른 파일을 모두 저장했을 때만 지우기를 권한다.</summary>
     public bool SuggestDelete => Store.Get("saved_all") == "1" && (Store.Get("deep_end") is null or "Completed");
 
     public async ValueTask DisposeAsync()
     {
-        _life.Cancel(); StopSearch(); try { await _checking.ConfigureAwait(false); } catch (OperationCanceledException) { }
-        await _search.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false); await Thumbs.DisposeAsync().ConfigureAwait(false);
-        View.Dispose(); Queries.Dispose(); _source?.Dispose(); Ws.Dispose(); _lock.Dispose(); _life.Dispose(); _search.Dispose(); _big.Dispose(); _wake.Dispose();
+        _life.Cancel();
+        StopSearch();
+        try
+        {
+            await _checking.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        await _search.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        await Thumbs.DisposeAsync().ConfigureAwait(false);
+        View.Dispose();
+        Queries.Dispose();
+        _source?.Dispose();
+        Ws.Dispose();
+        _lock.Dispose();
+        _life.Dispose();
+        _search.Dispose();
+        _big.Dispose();
+        _wake.Dispose();
     }
 
-    sealed class Direct<T>(Action<T> a) : IProgress<T> { public void Report(T v) => a(v); }
+    sealed class Direct<T>(Action<T> a) : IProgress<T>
+    {
+        public void Report(T v) => a(v);
+    }
+
     /// <summary>검색과 저장이 도는 동안 PC가 잠들지 않게 한다. 화면은 꺼져도 된다.</summary>
     sealed class KeepAwake : IDisposable
     {
-        static int _n; static readonly Lock Gate = new(); static Thread? _t; static readonly AutoResetEvent Bell = new(false);
-        public KeepAwake() { lock (Gate) { _n++; if (_t is null) { _t = new Thread(Loop) { IsBackground = true, Name = "keep-awake" }; _t.Start(); } Bell.Set(); } }
-        public void Dispose() { lock (Gate) _n--; Bell.Set(); }
+        static int _n;
+        static readonly Lock Gate = new();
+        static Thread? _t;
+        static readonly AutoResetEvent Bell = new(false);
+        public KeepAwake()
+        {
+            lock (Gate)
+            {
+                _n++;
+                if (_t is null)
+                {
+                    _t = new Thread(Loop)
+                    {
+                        IsBackground = true,
+                        Name = "keep-awake"
+                    };
+                    _t.Start();
+                }
+
+                Bell.Set();
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (Gate)
+                _n--;
+            Bell.Set();
+        }
+
         // 이 설정은 부른 스레드에 붙으므로 한 스레드가 맡아 켜고 끈다.
-        static void Loop() { for (; ; ) { Bell.WaitOne(); int n; lock (Gate) n = _n; Native.Win32.SetThreadExecutionState(n > 0 ? 0x80000001 : 0x80000000); } }
+        static void Loop()
+        {
+            for (; ; )
+            {
+                Bell.WaitOne();
+                int n;
+                lock (Gate)
+                    n = _n;
+                Native.Win32.SetThreadExecutionState(n > 0 ? 0x80000001 : 0x80000000);
+            }
+        }
     }
 }

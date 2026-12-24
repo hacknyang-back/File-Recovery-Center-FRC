@@ -3,7 +3,6 @@ using HackNyang.Frc.Store;
 namespace HackNyang.Frc.Check;
 
 public sealed record MediaInfo(int Width = 0, int Height = 0, DateTime? Taken = null, string? Camera = null, double Duration = 0, string? Codec = null);
-
 /// <summary>검사 하나의 결과. Checksum은 파일 안의 확인 값(CRC, Adler)이 모두 맞았다는 강한 증거다.</summary>
 public sealed record CheckResult(CheckState State, string Reason, string Tool, bool Checksum = false, MediaInfo? Media = null, string? Raw = null)
 {
