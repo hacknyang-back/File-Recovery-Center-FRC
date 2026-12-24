@@ -7,7 +7,7 @@ namespace HackNyang.Frc.Engines;
 
 public sealed record Partition(long Offset, long Length, int FsType, int BlockSize)
 {
-    // TSK 4.14.0의 TSK_FS_TYPE_ENUM 값
+    // TSK 4.15.0의 TSK_FS_TYPE_ENUM 값
     public bool IsNtfs => FsType == 0x01;
     public bool IsFat => FsType is 0x02 or 0x04 or 0x08 or 0x0E;
     public bool IsExFat => FsType == 0x0A;

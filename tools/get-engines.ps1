@@ -1,14 +1,14 @@
 ﻿# 엔진(The Sleuth Kit, PhotoRec, FFmpeg)을 공식 주소에서 받아 engines 폴더를 만든다.
 # 파일 하나하나의 해시가 src\Frc.Core\Engines\engines.json과 같아야만 넣는다.
-# FFmpeg는 날마다 새로 빌드되는 주소라 나중에 받으면 해시가 다르다. 그때는 이 저장소의 릴리스에 올려 둔 같은 파일을 받아 -Ffmpeg 로 넘긴다.
+# FFmpeg의 날짜 붙은 빌드는 두 주쯤 지나면 그 주소에서 지워진다. 그때는 복구냥 릴리스에 올려 둔 같은 파일을 받아 -Ffmpeg 로 넘긴다.
 param([string]$Ffmpeg)
 $ErrorActionPreference = 'Stop'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot; $out = Join-Path $root 'engines'; $tmp = Join-Path $root 'out\engines-dl'; New-Item -ItemType Directory -Force $tmp | Out-Null
 $manifest = Get-Content (Join-Path $root 'src\Frc.Core\Engines\engines.json') -Raw -Encoding UTF8 | ConvertFrom-Json; Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 foreach ($pkg in $manifest.Packages) {
     $zip = Join-Path $tmp "$($pkg.Id).zip"
-    if ($pkg.Id -eq 'ffmpeg') { if (-not $Ffmpeg) { Write-Warning "FFmpeg 압축 파일을 -Ffmpeg 로 넘겨 주세요. 필요한 SHA-256: $($pkg.PackageSha256)"; continue }; $zip = $Ffmpeg }
-    elseif (-not (Test-Path $zip)) { Write-Host "$($pkg.Name) 받는 중: $($pkg.DownloadUrl)"; Invoke-WebRequest $pkg.DownloadUrl -OutFile $zip -UseBasicParsing }
+    if ($pkg.Id -eq 'ffmpeg' -and $Ffmpeg) { $zip = $Ffmpeg }
+    elseif (-not (Test-Path $zip)) { Write-Host "$($pkg.Name) 받는 중: $($pkg.DownloadUrl)"; try { Invoke-WebRequest $pkg.DownloadUrl -OutFile $zip -UseBasicParsing } catch { throw "$($pkg.Name)을(를) 받지 못했습니다: $($_.Exception.Message) 필요한 SHA-256: $($pkg.PackageSha256)" } }
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $pkg.PackageSha256) { throw "$($pkg.Name) 배포본의 해시가 다릅니다. 넣지 않았습니다: $zip" }
     $a = [IO.Compression.ZipFile]::OpenRead($zip)
     try {

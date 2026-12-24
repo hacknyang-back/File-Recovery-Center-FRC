@@ -64,22 +64,31 @@ public sealed class AboutPage : Page
             col.Children.Add(Ui.Card(Ui.Col(Ui.Say($"{p.Name} {p.Version}", 16, bold: true), Ui.Say(p.Note, 14, "Sub").At(t: 2), Ui.Say("라이선스: " + p.License).At(t: 6), Ui.Say("소스 받는 곳: " + p.SourceUrl).At(t: 2), Ui.Press("라이선스 전문 보기", () => Read(pkg)).Left().At(t: 8))).At(b: 10));
         }
 
-        col.Children.Add(Ui.Say("그 밖에 .NET 10(MIT, Microsoft)과 Windows에 들어 있는 SQLite(퍼블릭 도메인)를 씁니다.", 14, "Sub").At(t: 6));
+        col.Children.Add(Ui.Card(Ui.Col(Ui.Say("그 밖의 부품", 16, bold: true), Ui.Say("엔진에 딸려 온 부품(OpenSSL, libewf, Cygwin 등), .NET 10(MIT, Microsoft), Windows에 들어 있는 SQLite(퍼블릭 도메인)입니다.", 14, "Sub").At(t: 2), Ui.Press("부품 목록과 라이선스 전문 보기", ReadParts).Left().At(t: 8))).At(b: 10));
         Content = Ui.Scroll(col);
     }
 
-    async void Read(EnginePackage p)
+    async void Read(EnginePackage p) => await ShowText(p.Name, p.Files.Where(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && !f.Path.StartsWith("VERSION", StringComparison.Ordinal)).Select(f => Path.Combine(Host.Engines.Root, p.Id, f.Path)));
+
+    async void ReadParts()
+    {
+        string dir = Path.Combine(AppContext.BaseDirectory, "licenses");
+        string index = Path.Combine(dir, "README.txt");
+        await ShowText("부품", Directory.Exists(dir) ? Directory.GetFiles(dir, "*.txt").Where(f => f != index).Order(StringComparer.Ordinal).Prepend(index) : [index]);
+    }
+
+    async Task ShowText(string name, IEnumerable<string> files)
     {
         string text;
         try
         {
-            text = string.Join("\n\n────────\n\n", p.Files.Where(f => f.Path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && !f.Path.StartsWith("VERSION", StringComparison.Ordinal)).Select(f => File.ReadAllText(Path.Combine(Host.Engines.Root, p.Id, f.Path))));
+            text = string.Join("\n\n────────\n\n", files.Select(File.ReadAllText));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             text = "라이선스 파일을 찾을 수 없습니다. 복구냥을 다시 설치해 주세요.";
         }
 
-        await Shell.Ask(p.Name + " 라이선스", new TextBox { Text = text, IsReadOnly = true, Height = 440, Width = 560, FontFamily = new FontFamily("Consolas, Malgun Gothic"), FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }.Named(p.Name + " 라이선스 전문"), ["닫기"]);
+        await Shell.Ask(name + " 라이선스", new TextBox { Text = text, IsReadOnly = true, Height = 440, Width = 560, FontFamily = new FontFamily("Consolas, Malgun Gothic"), FontSize = 12, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }.Named(name + " 라이선스 전문"), ["닫기"]);
     }
 }
