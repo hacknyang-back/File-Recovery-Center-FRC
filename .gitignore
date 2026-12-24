@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+dist/
+/engines/
+*.user
+.vs/
+.superpowers/
+TestResults/

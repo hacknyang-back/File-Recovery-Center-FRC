@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>HackNyang.Frc.Lab</RootNamespace>
+    <AssemblyName>frc-lab</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\..\src\Frc.Core\Frc.Core.csproj" /></ItemGroup>
+</Project>
