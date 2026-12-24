@@ -38,9 +38,27 @@ public static class JobShelf
         return [.. list.OrderByDescending(i => i.Created)];
     }
 
+    /// <summary>다른 창이 잠금 파일을 쥐고 있는지. 갑자기 꺼져서 남은 잠금 파일은 아무도 쥐고 있지 않아 열린다.</summary>
+    static bool Busy(string d)
+    {
+        try
+        {
+            using var f = new FileStream(Path.Combine(d, "using.lock"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return false;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     static ShelfItem Look(string d)
     {
-        bool busy = File.Exists(Path.Combine(d, "using.lock"));
+        bool busy = Busy(d);
         long bytes = 0;
         try
         {
@@ -52,7 +70,7 @@ public static class JobShelf
 
         try
         {
-            using var s = new JobStore(Path.Combine(d, "job.db"));
+            using var s = JobStore.Peek(Path.Combine(d, "job.db"), busy); // 목록은 여러 디스크를 훑는다. 보기만 하는 곳에는 아무것도 쓰지 않는다
             var plan = JobPlan.FromJson(s.Get("plan"));
             return new ShelfItem(d, plan, DateTime.TryParse(s.Get("created"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var t) ? t.ToLocalTime() : Directory.GetCreationTime(d), Enum.TryParse<JobStatus>(s.Get("status"), out var st) ? st : JobStatus.Stopped, s.Count(), bytes, busy, plan is null ? "작업 정보를 읽을 수 없음" : null);
         }
@@ -93,17 +111,11 @@ public static class JobShelf
         string full = Path.GetFullPath(folder);
         if (!File.Exists(Path.Combine(full, "job.db")) || (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("작업 폴더가 아닙니다.");
-        if (File.Exists(Path.Combine(full, "using.lock")))
-        {
-            try
-            {
-                File.Delete(Path.Combine(full, "using.lock"));
-            }
-            catch (IOException)
-            {
-                throw new IOException("이 작업은 다른 복구냥 창에서 열려 있습니다.");
-            }
-        }
+        if (Busy(full))
+            throw new IOException("이 작업은 다른 복구냥 창에서 열려 있습니다.");
+        // 우연히 job.db라는 파일이 든 남의 폴더에서 stage나 cache 폴더를 지우지 않도록, 우리 목록 파일인지 먼저 읽어 본다.
+        if (Look(full).Problem is not null)
+            throw new IOException("복구냥이 만든 작업인지 확인할 수 없어 지우지 않았습니다. 필요 없는 폴더라면 탐색기에서 직접 지워 주세요.");
 
         foreach (string d in OwnFolders)
         {

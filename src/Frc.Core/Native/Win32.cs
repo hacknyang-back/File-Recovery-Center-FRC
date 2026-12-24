@@ -82,6 +82,7 @@ internal static class Win32
     public const uint IOCTL_STORAGE_PREDICT_FAILURE = 0x002D1100;
     public const uint IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x000700A0;
     public const uint IOCTL_DISK_GET_DRIVE_LAYOUT_EX = 0x00070050;
+    public const uint FSCTL_ALLOW_EXTENDED_DASD_IO = 0x00090083;
     public static SafeFileHandle OpenForQuery(string device) => CreateFileW(device, 0, SHARE_READ | SHARE_WRITE | SHARE_DELETE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
     public static unsafe byte[]? Ioctl(SafeFileHandle h, uint code, ReadOnlySpan<byte> input, int outSize = 4096)
     {

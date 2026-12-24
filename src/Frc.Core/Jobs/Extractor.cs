@@ -6,6 +6,8 @@ using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Jobs;
 
+/// <summary>지금은 원본을 읽을 수 없다. 파일이 잘못된 것이 아니므로 나중에 다시 하면 된다.</summary>
+public sealed class SourceBusyException(string message) : IOException(message);
 public sealed record Extracted(long Size, string Sha256, bool AllZero, bool Complete);
 /// <summary>후보의 바이트를 꺼낸다. 자리 정보가 완전하면 원본에서 바로 읽고, 아니면(작은 NTFS 파일, 압축 파일) icat에 맡긴다.</summary>
 public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Workspace ws)

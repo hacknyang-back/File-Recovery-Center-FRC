@@ -110,7 +110,7 @@ public sealed class MethodPage : Page
 
     async void Change()
     {
-        if (await FolderPick.Ask(Shell, Host.Guard(), "작업 폴더 고르기", Product.WorkRoot, Need(), Large) is { } p)
+        if (await FolderPick.Ask(Shell, (p, n, big) => Host.Guard().Check(p, n, big), "작업 폴더 고르기", Product.WorkRoot, Need(), Large) is { } p)
         {
             _custom = p;
             Refresh();

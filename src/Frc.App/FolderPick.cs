@@ -4,7 +4,7 @@ namespace HackNyang.Frc.App;
 /// <summary>저장할 폴더 고르기. 원본과 같은 디스크와 알 수 없는 곳은 고르는 순간에 막고 까닭을 보여 준다.</summary>
 public static class FolderPick
 {
-    public static async Task<string?> Ask(Shell shell, WriteGuard guard, string title, string suggest, long need, bool large)
+    public static async Task<string?> Ask(Shell shell, Func<string, long, bool, Verdict> check, string title, string suggest, long need, bool large)
     {
         var box = new TextBox
         {
@@ -31,7 +31,7 @@ public static class FolderPick
                 return;
             }
 
-            var v = guard.Check(p, need, large);
+            var v = check(p, need, large);
             ok = v.Ok;
             verdict.Text = (ok ? "✓ " : "") + v.Message + (v.Place.FinalPath.Length > 0 && !p.StartsWith(v.Place.FinalPath, StringComparison.OrdinalIgnoreCase) ? $" (실제 위치: {v.Place.FinalPath})" : "") + (ok && WriteGuard.FreeSpace(p) is long f ? $" 남은 공간 {Text.Size(f)}" : "");
             verdict.Ink(ok ? "Accent" : "Danger");
@@ -45,7 +45,7 @@ public static class FolderPick
             {
                 foreach (string d in shell.Host.Devices.List().SelectMany(d => d.Volumes).Where(v => v.Letter is not null).Select(v => v.Letter!).Distinct().Order())
                 {
-                    var v = guard.Check(d, 0, large);
+                    var v = check(d, 0, large);
                     var i = new ListBoxItem
                     {
                         Content = Ui.Say(v.Ok ? d : $"{d}  {v.Message}", 14, v.Ok ? "Text" : "Sub"),

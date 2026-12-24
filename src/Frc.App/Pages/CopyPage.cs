@@ -33,6 +33,8 @@ public sealed class CopyPage : Page
         Content = Ui.Scroll(Body(Ui.Title(Heading).At(b: 4), Ui.Say(_job.Plan.SourceName, 15, "Sub").At(b: 20), Ui.Card(Ui.Col(_bar.At(b: 10), _line.At(b: 4), _bad)).At(b: 16), Ui.Note("장치를 처음부터 끝까지 한 번만 읽습니다. 끝나면 원본 장치를 빼도 되고, 그 뒤로는 복사본에서만 찾습니다.").At(b: 10), Ui.Say("복사를 취소하면 처음부터 다시 해야 합니다.", 14, "Sub").At(b: 16), _stop.Left()));
     }
 
+    /// <summary>복사를 기다리는 사이에 이 작업을 닫고 다른 작업을 시작했을 수 있다. 그때는 아무것도 하지 않는다.</summary>
+    bool Mine => ReferenceEquals(Host.Job, _job);
     public override void Leave() => _tick.Stop();
     void Paint()
     {
@@ -74,7 +76,13 @@ public sealed class CopyPage : Page
             }
 
             using var walk = await Open(_wait.Token);
+            if (!Mine)
+                return;
             r = await _job.CopyAsync(walk);
+        }
+        catch (Exception) when (!Mine)
+        {
+            return;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception)
         {
@@ -84,6 +92,8 @@ public sealed class CopyPage : Page
             return;
         }
 
+        if (!Mine)
+            return;
         _tick.Stop();
         Paint();
         if (r.End == ImageEnd.Completed)

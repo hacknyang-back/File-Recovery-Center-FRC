@@ -166,13 +166,23 @@ public static class JpegCheck
         public int Scans;
         public long BadAt = -1;
         public bool Hollow;
+        public CancellationToken Cancel;
+        public long Work;
     }
 
-    public static CheckResult Run(byte[] d)
+    /// <summary>나눠 그리기 JPEG은 작은 파일로도 끝없이 일을 시킬 수 있다. 1억 화소 사진을 열 번 나눠 그린 것보다 열 배쯤 많으면 그만둔다.</summary>
+    const long MaxWork = 500_000_000;
+    const int MaxScans = 500;
+
+    public static CheckResult Run(byte[] d) => Run(d, default);
+    public static CheckResult Run(byte[] d, CancellationToken cancel)
     {
         if (d.Length < 4 || d[0] != 0xFF || d[1] != 0xD8 || d[2] != 0xFF)
             return CheckResult.Broken(Tool, "JPEG 사진이 아닙니다.");
-        var s = new State();
+        var s = new State
+        {
+            Cancel = cancel
+        };
         int end;
         try
         {
@@ -220,7 +230,7 @@ public static class JpegCheck
                 break;
             try
             {
-                int e = Picture(d, (int)start, (int)(start + size), new State());
+                int e = Picture(d, (int)start, (int)(start + size), new State { Cancel = s.Cancel });
                 if (d.AsSpan(e, (int)(start + size) - e).IndexOfAnyExcept((byte)0) >= 0)
                     break;
             }
@@ -525,12 +535,16 @@ public static class JpegCheck
         int mx = (s.W + 8 * s.Hm - 1) / (8 * s.Hm), my = (s.H + 8 * s.Vm - 1) / (8 * s.Vm);
         int cols = n == 1 ? cs[0].Bw : mx, rows = n == 1 ? cs[0].Bh : my, eob = 0, rst = 0;
         long total = (long)cols * rows, left = s.Restart;
+        if (s.Scans >= MaxScans || (s.Work += total) > MaxWork)
+            throw new Odd("지나치게 여러 번 나눠 그린 사진이라 검사하지 않았습니다.");
         foreach (var c in cs)
             c.Pred = 0;
         try
         {
             for (long i = 0; i < total; i++)
             {
+                if ((i & 0xFFF) == 0)
+                    s.Cancel.ThrowIfCancellationRequested();
                 if (s.Restart > 0 && left-- == 0)
                 {
                     if (eob != 0)

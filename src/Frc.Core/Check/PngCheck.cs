@@ -7,7 +7,8 @@ public static class PngCheck
     const string Tool = "복구냥 PNG 검사";
     public static ReadOnlySpan<byte> Magic => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
-    public static CheckResult Run(byte[] d)
+    public static CheckResult Run(byte[] d) => Run(d, default);
+    public static CheckResult Run(byte[] d, CancellationToken cancel)
     {
         if (d.Length < 8 || !d.AsSpan(0, 8).SequenceEqual(Magic))
             return CheckResult.Broken(Tool, "PNG 그림이 아닙니다.");
@@ -119,6 +120,7 @@ public static class PngCheck
         bool badFilter = false, atRow = true;
         var end = new Inflater(src, o =>
         {
+            cancel.ThrowIfCancellationRequested();
             adler.Add(o);
             while (o.Length > 0 && pass < rows.Count)
             {

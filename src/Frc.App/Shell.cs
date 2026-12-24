@@ -261,7 +261,14 @@ public sealed class Shell : Window
     {
         if (Host.Job is not { } j)
             return true;
-        if (j.Phase != JobPhase.Idle && await Ask("검색이 진행 중입니다", [j.Phase == JobPhase.Copying ? "지금 멈추면 복사를 처음부터 다시 해야 합니다." : "지금 멈추면 정밀 검색은 다음에 처음부터 다시 해야 합니다.", "지금까지 찾은 결과는 작업 목록에 남습니다."], ["멈추고 나가기", "계속 검색"], 1) != 0)
+        if (j.Saving && await Ask("저장하는 중입니다", ["지금 나가면 저장을 멈춥니다. 이미 저장한 파일은 그대로 남고, 쓰던 파일 하나는 지웁니다."], ["멈추고 나가기", "계속 저장"], 1) != 0)
+            return false;
+        if (j.Phase != JobPhase.Idle && await Ask("검색이 진행 중입니다", j.Phase switch
+        {
+            JobPhase.Copying => ["지금 멈추면 복사를 처음부터 다시 해야 합니다."],
+            JobPhase.Quick => ["지금 멈추면 빠른 검색에서 찾은 것은 남지 않고, 다음에 처음부터 다시 해야 합니다."],
+            _ => ["지금 멈추면 정밀 검색은 다음에 처음부터 다시 해야 합니다.", "지금까지 찾은 결과는 작업 목록에 남습니다."]
+        }, ["멈추고 나가기", "계속 검색"], 1) != 0)
             return false;
         await ReleaseJob();
         return true;

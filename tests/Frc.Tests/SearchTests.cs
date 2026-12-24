@@ -239,11 +239,13 @@ public class SearchTests
         {
             db.Run("CREATE TABLE real(x)");
             db.Run("CREATE VIEW tsk_files AS SELECT 1 AS name FROM real");
+            db.Run("CREATE TABLE tsk_image_info(x)");
+            db.Run("INSERT INTO tsk_image_info VALUES(1)");
             db.Run("CREATE TABLE tsk_fs_info(x)");
             db.Run("CREATE TABLE tsk_file_layout(x)");
         }
 
-        Assert.Empty(TskEngine.Import(t["view.db"], src, store, null, default).Item1);
+        Assert.Null(TskEngine.Import(t["view.db"], src, store, null, default).Item1);
         Assert.Empty(TskEngine.Validate([new Extent(0, 512), new Extent(1 << 20, 1)], 1 << 20));
         Assert.Empty(TskEngine.Validate([new Extent(-5, 10)], 100));
         Assert.Empty(TskEngine.Validate([new Extent(8, long.MaxValue)], 100));
@@ -381,7 +383,7 @@ public class CarveTests
         string xml = Path.Combine(recup, "report.xml");
         string third = One("f3.jpg", 70, 1536);
         File.WriteAllText(xml, "<dfxml>\n" + One("f1.jpg", 100, 0) + One("f2.jpg", 999, 512) + One("../../../outside.jpg", 3, 1024) + One("f1.jpg", 100, 0) + third[..40]);
-        var book = new PhotoRecEngine.Book(dir, ws, []);
+        var book = new PhotoRecEngine.Book(dir, ws, [], []);
         using (new FileStream(Path.Combine(recup, "f1.jpg"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
             Assert.Equal(0, book.Publish()); // f1은 아직 쓰는 중
         Assert.Equal(1, book.Publish()); // f2는 크기가 다르고, 세 번째는 폴더 밖이고, f3은 보고서가 덜 적혔다

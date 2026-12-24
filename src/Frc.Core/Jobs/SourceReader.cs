@@ -13,6 +13,7 @@ public sealed class SourceReader : IDisposable
     public string Path { get; }
     public long Length { get; }
     public bool IsDevice { get; }
+    public int Sector => _sector;
 
     SourceReader(string path, SafeFileHandle h, long length, int sector, bool device)
     {
@@ -79,6 +80,8 @@ public sealed class SourceReader : IDisposable
             throw e;
         }
 
+        // 파일시스템이 볼륨보다 조금 작을 때도 볼륨의 마지막 섹터까지 읽게 한다. 이 핸들의 읽기 범위만 바꾸고 장치에는 아무것도 쓰지 않는다.
+        Win32.Ioctl(h, Win32.FSCTL_ALLOW_EXTENDED_DASD_IO, []);
         return new SourceReader(path, h, length, Math.Max(512, sector), true);
     }
 

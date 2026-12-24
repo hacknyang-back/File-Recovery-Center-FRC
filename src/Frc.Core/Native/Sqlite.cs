@@ -72,11 +72,24 @@ public sealed class Sqlite : IDisposable
     readonly Lock _gate = new();
     public static string LibraryVersion => Marshal.PtrToStringUTF8(sqlite3_libversion()) ?? "?";
 
-    public Sqlite(string path, bool readOnly = false)
+    /// <summary>
+    /// 파일을 하나도 만들거나 고치지 않고 읽는다. 읽기 전용 연결도 WAL 파일이 없으면 옆에 새로 만들기 때문에,
+    /// 원본일지도 모르는 디스크의 목록 파일을 들여다볼 때는 이 길로만 연다.
+    /// </summary>
+    public static Sqlite Peek(string path)
     {
-        // 0x1 읽기 전용, 0x6 읽고 쓰기 + 만들기, 0x10000 한 연결을 여러 스레드가 차례로 씀
-        int flags = (readOnly ? 0x1 : 0x6) | 0x10000;
-        int rc = sqlite3_open_v2(Utf8(path), out _db, flags, IntPtr.Zero);
+        string p = Path.GetFullPath(path).Replace('\\', '/').Replace("%", "%25").Replace("?", "%3f").Replace("#", "%23");
+        return new Sqlite($"file://{(p.StartsWith("//", StringComparison.Ordinal) ? "" : "/")}{p}?immutable=1", 0x1 | 0x40);
+    }
+
+    public Sqlite(string path, bool readOnly = false) : this(path, readOnly ? 0x1 : 0x6)
+    {
+    }
+
+    Sqlite(string path, int flags)
+    {
+        // 0x1 읽기 전용, 0x6 읽고 쓰기 + 만들기, 0x40 주소 형식의 이름, 0x10000 한 연결을 여러 스레드가 차례로 씀
+        int rc = sqlite3_open_v2(Utf8(path), out _db, flags | 0x10000, IntPtr.Zero);
         if (rc != OK)
         {
             string m = Message();

@@ -40,8 +40,11 @@ public enum Health
 public sealed record VolumeInfo(string Guid, string? Letter, string? Label, string? FileSystem, long Size, long Free, bool Locked, IReadOnlyList<int> Disks);
 public sealed record DiskInfo(int Number, string Model, string Serial, BusType Bus, bool Removable, long Size, int SectorSize, bool? SeekPenalty, bool? Trim, Health Health, bool IsSystem, string LayoutHash, IReadOnlyList<VolumeInfo> Volumes)
 {
+    public const string NoModel = "알 수 없는 장치";
+    /// <summary>다른 장치와 구별할 만큼 정보를 읽었는지. 아니면 원본으로도 저장할 곳으로도 쓰지 않는다.</summary>
+    public bool Identified => Size > 0 && Model != NoModel;
     public bool External => Bus is BusType.Usb or BusType.Sd or BusType.Mmc or BusType.Ieee1394 || Removable;
-    public bool Undeterminable => Bus is BusType.Virtual or BusType.FileBackedVirtual or BusType.Spaces;
+    public bool Undeterminable => !Identified || Bus is BusType.Virtual or BusType.FileBackedVirtual or BusType.Spaces;
     public bool LooksSsd => SeekPenalty == false && Bus is not (BusType.Sd or BusType.Mmc);
     /// <summary>같은 장치인지 다시 확인할 때 쓰는 지문. 일련번호, 크기, 파티션 표가 모두 같아야 같다.</summary>
     public string Fingerprint => Hash($"{Model}|{Serial}|{Size}|{LayoutHash}");
@@ -55,6 +58,7 @@ public sealed record DiskInfo(int Number, string Model, string Serial, BusType B
         BusType.Usb when Removable => "USB 장치",
         BusType.Usb when LooksSsd => "외장 SSD",
         BusType.Usb => "외장하드",
+        _ when !Identified => "정보를 읽지 못한 장치",
         _ when Undeterminable => "가상 디스크",
         _ when LooksSsd => "내장 SSD",
         _ => "내장 디스크",
@@ -117,7 +121,7 @@ internal static class DiskQuery
     {
         byte[]? d = Property(h, 0);
         if (d is not { Length: >= 32 })
-            return ("알 수 없는 장치", "", BusType.Unknown, false);
+            return (DiskInfo.NoModel, "", BusType.Unknown, false);
         string At(int offsetField)
         {
             int o = BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(offsetField));

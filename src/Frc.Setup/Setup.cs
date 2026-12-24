@@ -83,7 +83,7 @@ namespace HackNyang.Frc.Setup
                 NoLink(dir);
             Clear(Fresh);
             foreach (string o in Olds())
-                Clear(o);
+                Try(() => Clear(o));
             using var z = new ZipArchive(zip, ZipArchiveMode.Read, true);
             var files = List(z);
             long total = files.Sum(f => f.Size), done = 0;
@@ -150,23 +150,58 @@ namespace HackNyang.Frc.Setup
 
             try
             {
-                Directory.Move(Fresh, dir);
+                Move(Fresh, dir);
                 BeforeRegister?.Invoke();
                 registration.Add(dir, version, total);
             }
             catch
             {
-                Clear(dir);
-                Clear(Fresh);
+                // 예전 판을 제자리에 돌려놓는 일이 먼저다. 새 판을 치우는 일은 실패해도 다음 설치가 다시 한다.
+                if (Directory.Exists(dir) && !Directory.Exists(Fresh))
+                    Try(() => Move(dir, Fresh));
                 if (had)
-                    Directory.Move(old, dir);
+                    try
+                    {
+                        Move(old, dir);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        throw new SetupException($"설치하지 못했고, 예전 판을 되돌리지도 못했습니다. PC를 다시 켠 뒤 설치 파일을 다시 실행해 주세요. 예전 판은 {old} 폴더에 그대로 있습니다.");
+                    }
                 else
-                    registration.Remove();
+                    Try(registration.Remove);
+                Try(() => Clear(Fresh));
                 throw;
             }
 
             if (had)
-                Clear(old);
+                Try(() => Clear(old)); // 새 판은 이미 설치됐다. 남은 것은 다음 설치나 제거가 치운다.
+        }
+
+        static void Try(Action a)
+        {
+            try
+            {
+                a();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SetupException or System.Security.SecurityException)
+            {
+            }
+        }
+
+        /// <summary>폴더 이름을 바꾼다. 방금 쓴 파일을 백신이 잠깐 붙잡고 있을 수 있어 몇 번 다시 해 본다.</summary>
+        static void Move(string from, string to)
+        {
+            for (int n = 0; ; n++)
+                try
+                {
+                    Directory.Move(from, to);
+                    return;
+                }
+                catch (Exception e) when (n < 15 && (e is IOException || e is UnauthorizedAccessException))
+                {
+                    System.Threading.Thread.Sleep(200);
+                }
         }
 
         /// <summary>목록에 적힌 파일만 지운다. 돌고 있는 제거 프로그램은 남기고, 나머지는 <see cref = "LeftOver"/>가 맡는다.</summary>
@@ -175,20 +210,15 @@ namespace HackNyang.Frc.Setup
             if (!File.Exists(Path.Combine(dir, FileList.Name)))
                 throw new SetupException("설치한 파일 목록을 찾을 수 없어 제거하지 못했습니다.");
             NoLink(dir);
-            foreach (string exe in new[]
-            {
-                App,
-                Reader
-            }
-
-            )
-                if (Busy(Path.Combine(dir, exe)))
+            // 하나라도 쓰는 중이면 아무것도 지우지 않는다. 반쯤 지우고 멈추면 다시 제거할 길이 없어진다.
+            foreach (var f in FileList.Parse(File.ReadAllText(Path.Combine(dir, FileList.Name), Encoding.UTF8)).Select(f => Path.Combine(dir, f.Path)))
+                if (!string.Equals(f, running, StringComparison.OrdinalIgnoreCase) && Busy(f))
                     throw new SetupException(InUse);
-            registration.Remove();
             Clear(dir, running);
             foreach (string o in Olds())
-                Clear(o);
-            Clear(Fresh);
+                Try(() => Clear(o));
+            Try(() => Clear(Fresh));
+            registration.Remove(); // 맨 나중에 한다. 도중에 막히면 앱 목록에 남아 있어야 다시 제거할 수 있다.
         }
 
         /// <summary>자리를 바꾸다 남은 예전 폴더들. 우리가 설치하지 않은 파일이 들어 있으면 지우지 않고 남겨 둔 것이다.</summary>

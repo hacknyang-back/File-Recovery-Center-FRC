@@ -155,4 +155,63 @@ public class SetupTests
         Assert.Single(Directory.GetFiles(t["real"]));
         Directory.Delete(dir);
     }
+
+    // ── 2026-12-25 독립 검토에서 나온 문제 ──
+    [Fact]
+    public void 되돌리다가_파일이_잠겨_있어도_예전_판을_잃지_않는다()
+    {
+        using var t = new Temp();
+        string dir = Path.Combine(t["pf"], "HackNyang", "Bokgunyang");
+        var i = new Installer(dir, new Desk());
+        i.Install(Pack(V("1")), "0.1.0");
+        i.BeforeRegister = () =>
+        {
+            var hold = new FileStream(Path.Combine(dir, "only-2.dll"), FileMode.Open, FileAccess.Read, FileShare.Read); // 백신이 방금 쓴 파일을 잠깐 붙잡은 상황
+            _ = Task.Delay(700).ContinueWith(_ => hold.Dispose(), TaskScheduler.Default);
+            throw new IOException("막힘");
+        };
+        Assert.Contains("막힘", Assert.ThrowsAny<Exception>(() => i.Install(Pack(V("2")), "0.2.0")).Message);
+        Assert.Equal("app 1", File.ReadAllText(Path.Combine(dir, Installer.App)));
+        Assert.True(File.Exists(Path.Combine(dir, "only-1.dll")));
+        i.BeforeRegister = null;
+        i.Install(Pack(V("2")), "0.2.0");
+        Assert.Equal([dir], Directory.GetDirectories(Path.GetDirectoryName(dir)!)); // 남은 것도 다음 설치가 치운다
+    }
+
+    [Fact]
+    public void 새_판을_설치한_뒤_예전_판을_못_치워도_설치는_성공이다()
+    {
+        using var t = new Temp();
+        string dir = Path.Combine(t["pf"], "HackNyang", "Bokgunyang");
+        var desk = new Desk();
+        var i = new Installer(dir, desk);
+        i.Install(Pack(V("1")), "0.1.0");
+        FileStream? hold = null;
+        i.BeforeRegister = () => hold = new FileStream(Path.Combine(dir + ".old", "only-1.dll"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        i.Install(Pack(V("2")), "0.2.0");
+        Assert.Equal("0.2.0", desk.Version);
+        Assert.Equal("app 2", File.ReadAllText(Path.Combine(dir, Installer.App)));
+        hold!.Dispose();
+        i.BeforeRegister = null;
+        i.Install(Pack(V("3")), "0.3.0");
+        Assert.Equal([dir], Directory.GetDirectories(Path.GetDirectoryName(dir)!));
+    }
+
+    [Fact]
+    public void 제거가_도중에_막히면_앱_목록에_남아_다시_제거할_수_있다()
+    {
+        using var t = new Temp();
+        string dir = Path.Combine(t["pf"], "HackNyang", "Bokgunyang");
+        var desk = new Desk();
+        var i = new Installer(dir, desk);
+        i.Install(Pack(V("1")), "0.1.0");
+        var before = Tree(dir);
+        using (File.Open(Path.Combine(dir, @"engines\tsk\한글 icat.exe"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => i.Uninstall());
+        Assert.Equal("0.1.0", desk.Version);
+        Assert.Equal(before, Tree(dir));
+        i.Uninstall();
+        Assert.Null(desk.Version);
+        Assert.False(Directory.Exists(dir));
+    }
 }

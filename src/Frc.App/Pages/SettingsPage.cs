@@ -29,7 +29,7 @@ public sealed class SettingsPage : Page
         var work = Ui.Grid("", "* a a", root.Middle(), Ui.Press("바꾸기", async () =>
         {
             var guard = new WriteGuard(Host.Locator, Host.Devices, new SourceRef(null, null, []));
-            if (await FolderPick.Ask(Shell, guard, "작업 폴더 기본 위치", Product.WorkRoot, 1L << 30, false) is { } p)
+            if (await FolderPick.Ask(Shell, (d, n, big) => guard.Check(d, n, big), "작업 폴더 기본 위치", Product.WorkRoot, 1L << 30, false) is { } p)
             {
                 s.WorkRoot = p;
                 s.Save();

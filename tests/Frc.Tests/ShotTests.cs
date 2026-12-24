@@ -67,6 +67,7 @@ public class ShotTests
             if (Directory.Exists(Lab.Engines.Root))
             {
                 await Ui0.Click(s, "StartPractice");
+                await Ui0.Click(s, "Dialog0");
                 await Ui0.Until(() => s.Current is ResultPage, "결과");
                 var page = (ResultPage)s.Current;
                 var job = s.Host.Job!;
@@ -146,6 +147,7 @@ public class ShotTests
             await Snap("learn-ssd");
             await Ui0.Click(s, "Lesson_practice");
             await Ui0.Click(s, "StartPractice");
+            await Ui0.Click(s, "Dialog0");
             await Ui0.Until(() => s.Current is ResultPage { Rows.Count: 5 } && s.Host.Job!.CheckingLeft == 0, "결과");
             ((ResultPage)s.Current).Table.SelectedIndex = 0;
             await Task.Delay(1500);

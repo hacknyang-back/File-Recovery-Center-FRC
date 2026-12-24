@@ -14,7 +14,8 @@ public enum Deny
     NoLargeFiles,
     NoSpace,
     Changed,
-    SourceFile
+    SourceFile,
+    WorkFolder
 }
 
 public sealed record Verdict(Deny Deny, Place Place, string Message)
@@ -75,8 +76,11 @@ public sealed class WriteGuard(IDiskLocator locator, IDeviceCatalog devices, Sou
             return new(Deny.Undeterminable, p, "이 위치가 원본 장치와 다른 곳인지 확인할 수 없어 사용할 수 없습니다. 먼저 이 PC에 연결된 디스크에 저장한 뒤 옮겨 주세요.");
         if (source.BlockKey is string key)
         {
-            var same = devices.List().Where(d => d.BlockKey == key && p.Disks.Contains(d.Number)).ToList();
-            if (same.Count > 0)
+            var disks = devices.List().Where(d => p.Disks.Contains(d.Number)).ToList();
+            // 정체를 모르는 디스크가 하나라도 섞여 있으면 원본이 아니라고 말할 수 없다.
+            if (!disks.Any(d => d.BlockKey == key) && p.Disks.Any(n => !disks.Any(d => d.Number == n && d.Identified)))
+                return new(Deny.Undeterminable, p, "이 위치가 있는 디스크의 정보를 읽지 못해 원본 장치와 다른 곳인지 확인할 수 없습니다. 다른 디스크를 골라 주세요.");
+            if (disks.Any(d => d.BlockKey == key))
             {
                 string here = Path.GetPathRoot(p.FinalPath)?.TrimEnd('\\') ?? "", there = source.DisplayLetter?.TrimEnd('\\') ?? "";
                 return new(Deny.SameDisk, p, here.Length > 0 && there.Length > 0 && !here.Equals(there, StringComparison.OrdinalIgnoreCase) ? $"{here}는 {there}와 같은 디스크 안에 있습니다. 여기에 저장하면 {there}에서 되찾을 데이터가 덮어쓰일 수 있습니다." : "원본 장치와 같은 디스크입니다. 여기에 저장하면 되찾을 데이터가 덮어쓰일 수 있습니다.");

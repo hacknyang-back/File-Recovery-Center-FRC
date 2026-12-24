@@ -67,7 +67,9 @@ public enum Mark
     OverlapsDeleted = 64,
     ChecksumOk = 128,
     LiveCopy = 256,
-    ChainFound = 512
+    ChainFound = 512,
+    /// <summary>장치에서 읽지 못해 0으로 채운 자리가 들어 있다.</summary>
+    Unread = 1024
 }
 
 public readonly record struct Extent(long Start, long Length);

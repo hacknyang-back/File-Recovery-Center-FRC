@@ -67,6 +67,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         await Ui0.Click(s, "Learn");
         await Ui0.Click(s, "Lesson_practice");
         await Ui0.Click(s, "StartPractice");
+        await Ui0.Click(s, "Dialog0");
         await Ui0.Until(() => s.Current is ResultPage, "결과 화면");
         var page = (ResultPage)s.Current;
         var job = s.Host.Job!;

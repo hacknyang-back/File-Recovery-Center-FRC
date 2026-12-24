@@ -63,7 +63,7 @@ public sealed class SavePage : Page
         if (_custom is null)
         {
             string near = Path.Combine(Path.GetPathRoot(_job.Ws.Path)!, Product.ResultRoot, sub);
-            var v = _job.Ws.Guard.Check(near, _bytes, _large);
+            var v = _job.Ws.CheckSave(near, _bytes, _large);
             if (v.Ok)
             {
                 Set(near);
@@ -89,7 +89,7 @@ public sealed class SavePage : Page
         {
             _folder = f;
             _where.Text = f;
-            var v = _job.Ws.Guard.Check(f, _bytes, _large);
+            var v = _job.Ws.CheckSave(f, _bytes, _large);
             _why.Text = v.Ok ? $"✓ {v.Message} 남은 공간 {Text.Size(WriteGuard.FreeSpace(f) ?? 0)}" : v.Message;
             _why.Ink(v.Ok ? "Accent" : "Danger");
             _go.IsEnabled = v.Ok;
@@ -104,7 +104,7 @@ public sealed class SavePage : Page
 
     async void Change()
     {
-        if (await FolderPick.Ask(Shell, _job.Ws.Guard, "저장할 폴더 고르기", Product.ResultRoot, _bytes, _large) is { } p)
+        if (await FolderPick.Ask(Shell, _job.Ws.CheckSave, "저장할 폴더 고르기", Product.ResultRoot, _bytes, _large) is { } p)
         {
             _custom = p;
             Place();
@@ -149,7 +149,11 @@ public sealed class SavePage : Page
                     return JobReport.Write(root, _job.Plan, _job.Store, r, DateTime.Now, Host.Settings.Expert);
                 });
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        catch (Exception) when (!ReferenceEquals(Host.Job, _job))
+        {
+            return; // 저장을 멈추고 작업을 닫았다
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or Native.SqliteException)
         {
             _saving = false;
             _stop = null;
@@ -160,18 +164,24 @@ public sealed class SavePage : Page
 
         _saving = false;
         _stop = null;
+        if (!ReferenceEquals(Host.Job, _job))
+            return;
         Done(r, report?.Html);
+        if (!ReferenceEquals(Shell.Current, this))
+            Shell.Tell(Titles(r.End), r.Message ?? $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.{(r.Failed > 0 ? $" 저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : "")}", r.Folder);
     }
+
+    static string Titles(SaveEnd end) => end switch
+    {
+        SaveEnd.Completed => "저장을 마쳤습니다",
+        SaveEnd.Cancelled => "저장을 멈췄습니다",
+        SaveEnd.OutOfSpace => "저장할 공간이 모자라 멈췄습니다",
+        _ => "저장 위치가 바뀌어 다시 확인이 필요합니다"
+    };
 
     void Done(SaveResult r, string? report)
     {
-        string title = r.End switch
-        {
-            SaveEnd.Completed => "저장을 마쳤습니다",
-            SaveEnd.Cancelled => "저장을 멈췄습니다",
-            SaveEnd.OutOfSpace => "저장할 공간이 모자라 멈췄습니다",
-            _ => "저장 위치가 바뀌어 다시 확인이 필요합니다"
-        };
+        string title = Titles(r.End);
         var col = Body(Ui.Grid("", "* a", Ui.Title(title), new Image { Source = Mascot.Image, Width = 72, Height = 72 }.Cell(0, 1)).At(b: 10));
         var counts = Ui.Wrap();
         foreach (var s in Enum.GetValues<Shown>())

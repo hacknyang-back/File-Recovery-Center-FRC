@@ -232,6 +232,9 @@ public sealed class LearnPage : Page
             var v = guard.Check(place.Path, 1L << 30, false, tryWrite: true);
             if (!v.Ok)
                 throw new IOException(v.Message);
+            string disk = Path.GetPathRoot(Path.GetFullPath(place.Path))!.TrimEnd('\\');
+            if (await Shell.Ask("연습 파일을 만들까요?", [$"{disk} 드라이브에 연습용 파일 약 {Text.Size(Practice.Size)}를 새로 씁니다.", $"되찾을 파일이 {disk} 드라이브에 있었다면 연습하지 마세요. 새로 쓰는 자리에 지운 파일이 있었다면 그 파일은 되찾을 수 없습니다.", "만들 곳: " + place.Path], ["만들고 시작", "그만두기"]) != 0)
+                return;
             var photos = Enumerable.Range(0, 4).Select(Photo).ToList();
             string folder = JobShelf.NewFolder(place.Path, "연습 USB", DateTime.Now);
             made = folder;

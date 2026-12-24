@@ -91,9 +91,7 @@ namespace HackNyang.Frc.Setup
                 };
                 w.Page("복구냥을 제거합니다", ["저장한 파일과 작업 폴더는 지우지 않습니다. 작업 폴더를 지우려면 먼저 복구냥의 작업 목록에서 지워 주세요."], new Control[] { also }, ("제거", () =>
                 {
-                    if (also.IsChecked == true)
-                        ForgetSettings();
-                    Again(w);
+                    Again(w, also.IsChecked == true);
                 }), ("취소", w.Close));
             }
         }
@@ -112,7 +110,7 @@ namespace HackNyang.Frc.Setup
         }
 
         /// <summary>관리자 권한으로 자신을 다시 띄우고 끝날 때까지 기다린다.</summary>
-        static async void Again(SetupWindow w)
+        static async void Again(SetupWindow w, bool forget = false)
         {
             w.Hide();
             int code;
@@ -137,6 +135,8 @@ namespace HackNyang.Frc.Setup
 
             if (!Installing)
             {
+                if (forget)
+                    ForgetSettings(); // 정말 제거된 뒤에만 설정을 지운다
                 w.Page("복구냥을 제거했습니다", ["저장한 파일과 작업 폴더는 그대로 있습니다."], null, ("닫기", w.Close));
                 w.Show();
                 return;

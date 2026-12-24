@@ -55,6 +55,35 @@ public sealed class JobStore : IDisposable
     {
         FilePath = path;
         _db = new Sqlite(path);
+        try
+        {
+            Prepare();
+        }
+        catch
+        {
+            _db.Dispose(); // 놓지 않으면 열지 못한 파일을 지우지도 못한다
+            throw;
+        }
+    }
+
+    /// <summary>목록 파일을 고치지 않고 들여다본다. 작업 목록처럼 아직 써도 되는 곳인지 모를 때 쓴다.</summary>
+    /// <param name = "live">다른 창이 열어 두고 쓰는 중이면 참. 그때는 쓰는 쪽과 어긋나지 않게 보통의 읽기 전용으로 연다.</param>
+    public static JobStore Peek(string path, bool live = false)
+    {
+        var s = new JobStore(path, live ? new Sqlite(path, readOnly: true) : Sqlite.Peek(path));
+        try
+        {
+            return s.Get("schema") == "1" ? s : throw new IOException("다른 판의 복구냥이 만든 작업입니다. 이 판에서는 열 수 없습니다.");
+        }
+        catch
+        {
+            s.Dispose();
+            throw;
+        }
+    }
+
+    void Prepare()
+    {
         // WAL과 SHM, 임시 정렬 파일까지 모두 작업 폴더 안이나 메모리에만 두게 한다.
         foreach (string p in new[]
         {
@@ -82,7 +111,7 @@ public sealed class JobStore : IDisposable
     const string Schema = """
         CREATE TABLE IF NOT EXISTS job(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;;
         CREATE TABLE IF NOT EXISTS candidate(
-          id INTEGER PRIMARY KEY, engine INTEGER NOT NULL, name TEXT NOT NULL, folder TEXT NOT NULL, ext TEXT NOT NULL, kind INTEGER NOT NULL,
+          id INTEGER PRIMARY KEY AUTOINCREMENT, engine INTEGER NOT NULL, name TEXT NOT NULL, folder TEXT NOT NULL, ext TEXT NOT NULL, kind INTEGER NOT NULL,
           name_state INTEGER NOT NULL, deleted INTEGER NOT NULL, size INTEGER NOT NULL, modified INTEGER, taken INTEGER, camera TEXT,
           width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, duration REAL NOT NULL DEFAULT 0, codec TEXT,
           start INTEGER NOT NULL DEFAULT -1, inode TEXT, fs_offset INTEGER NOT NULL DEFAULT 0, stage TEXT, sha256 TEXT,
@@ -119,7 +148,31 @@ public sealed class JobStore : IDisposable
     public void SetStage(long id, string? stage, string? sha) => _db.Run("UPDATE candidate SET stage=?, sha256=COALESCE(?,sha256) WHERE id=?", stage, sha, id);
     public void SetSaved(long id, string? where) => _db.Run("UPDATE candidate SET saved=? WHERE id=?", where, id);
     public void AddMarks(long id, Mark m) => _db.Run("UPDATE candidate SET marks=marks|? WHERE id=?", m, id);
-    public void SetCheck(long id, CheckState s, string reason, string tool, string? raw, bool checksum) => _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=CASE WHEN ? THEN marks|128 ELSE marks&~128 END WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
+    /// <summary>검사 결과를 적고, 자리 표시까지 따진 마지막 상태를 돌려준다.</summary>
+    public (CheckState State, string Reason) SetCheck(long id, CheckState s, string reason, string tool, string? raw, bool checksum)
+    {
+        (CheckState, string) last = (s, reason);
+        _db.Transaction(() =>
+        {
+            _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=CASE WHEN ? THEN marks|128 ELSE marks&~128 END WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
+            Weigh(" AND id=?", id);
+            last = _db.Query("SELECT state,reason FROM candidate WHERE id=?", r => ((CheckState)r.Int(0), r.Text(1) ?? ""), id).DefaultIfEmpty(last).First();
+        });
+        return last;
+    }
+
+    /// <summary>
+    /// 자리 표시가 검사 결과를 이기는 규칙. 검사와 표시는 서로 다른 스레드에서 적히므로, 어느 쪽이 나중에 적히든 이 규칙을 거쳐 같은 결론이 된다.
+    /// (2026-12-25 독립 검토: 예전에는 검사가 먼저 끝난 덮어쓴 파일에 "검사 통과"가 남을 수 있었다.)
+    /// </summary>
+    void Weigh(string only, params object?[] args)
+    {
+        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine<>2" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
+        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
+        // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine<>2" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
+    }
+
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
     // ── 관련 후보 연결. 합치지 않고 이어 두기만 한다 ──
     public void LinkByStart() => _db.Transaction(() =>
@@ -323,7 +376,6 @@ public sealed class JobStore : IDisposable
     public long[] Unchecked(Engine? e, long maxSize, IReadOnlyCollection<string> exts) => [.. _db.Query($"SELECT id FROM candidate WHERE state=0 AND deleted=1 AND size>0 AND size<=? AND ext IN ({string.Join(',', exts.Select(_ => "?"))}){(e is null ? "" : " AND engine=" + (int)e)} ORDER BY size,id", r => r.Int(0), [maxSize, .. exts])];
     /// <summary>같은 자리를 차지하는 후보를 찾는 데 쓰는 위치 목록. 시작 위치 순서다.</summary>
     public List<(long Id, long Start, long Len)> DeletedExtents(Engine e) => _db.Query("SELECT x.candidate,x.start,x.len FROM extent x JOIN candidate c ON c.id=x.candidate WHERE c.engine=? AND c.deleted=1 AND x.len>0 ORDER BY x.start,x.len DESC", r => (r.Int(0), r.Int(1), r.Int(2)), e);
-    public void FailOverwritten() => _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state=0 AND marks&1", "지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.");
     /// <summary>지금 있는 파일과 파일시스템이 차지한 자리. 겹치거나 붙은 자리는 하나로 합쳐 순서대로 둔다.</summary>
     public List<Extent> LiveExtents() => _db.Query("SELECT start,len FROM live ORDER BY start", r => new Extent(r.Int(0), r.Int(1)));
     public void AddLive(List<Extent> live) => _db.Transaction(() =>
@@ -346,10 +398,14 @@ public sealed class JobStore : IDisposable
     {
         foreach (var (id, m) in items)
             AddMarks(id, m);
+        Weigh("");
     });
-    public void Remove(Engine e) => _db.Transaction(() =>
+    public void Remove(params Engine[] engines) => _db.Transaction(() =>
     {
-        _db.Run("DELETE FROM candidate WHERE engine=?", e);
+        foreach (var e in engines)
+            _db.Run("DELETE FROM candidate WHERE engine=?", e);
+        if (engines.Contains(Engine.Tsk))
+            _db.Run("DELETE FROM live");
         _db.Run("DELETE FROM relation WHERE a NOT IN (SELECT id FROM candidate) OR b NOT IN (SELECT id FROM candidate)");
     });
     public void Checkpoint() => _db.Query("PRAGMA wal_checkpoint(TRUNCATE)", r => 0);

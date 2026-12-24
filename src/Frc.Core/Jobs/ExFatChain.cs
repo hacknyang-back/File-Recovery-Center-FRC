@@ -22,7 +22,7 @@ public static class ExFatChain
             cancel.ThrowIfCancellationRequested();
             if (c.Size <= v.Cluster || c.Start < v.HeapStart || (c.Start - v.HeapStart) % v.Cluster != 0)
                 continue;
-            if (Follow(src, v, (uint)((c.Start - v.HeapStart) / v.Cluster + 2), c.Size) is not { } chain)
+            if (Follow(src, v, (uint)((c.Start - v.HeapStart) / v.Cluster + 2), c.Size, cancel) is not { } chain)
                 continue;
             if (Same(chain, store.Extents(c.Id), c.Size))
                 continue;
@@ -50,17 +50,22 @@ public static class ExFatChain
         return new Volume(offset + ((fatAt + active) << sector), offset + ((long)heap << sector), 1 << (sector + per), count);
     }
 
-    static List<Extent>? Follow(SourceReader src, Volume v, uint first, long size)
+    const int MaxPieces = 1_000_000;
+    static List<Extent>? Follow(SourceReader src, Volume v, uint first, long size, CancellationToken cancel)
     {
-        long need = (size + v.Cluster - 1) / v.Cluster;
+        long need = (size - 1) / v.Cluster + 1;
+        if (need > v.Clusters)
+            return null; // 디스크보다 큰 파일은 없다. 크기와 사슬은 믿을 수 없는 값이라, 빙글빙글 도는 사슬을 끝없이 따라갈 수 있다
         var list = new List<Extent>();
         uint at = first;
         byte[] page = new byte[65536];
         long pageAt = -1;
         for (long i = 0; i < need; i++)
         {
-            if (at < 2 || at - 2 >= v.Clusters)
+            if (at < 2 || at - 2 >= v.Clusters || list.Count > MaxPieces)
                 return null;
+            if ((i & 0xFFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
             long start = v.HeapStart + (long)(at - 2) * v.Cluster;
             if (list.Count > 0 && list[^1].Start + list[^1].Length == start)
                 list[^1] = list[^1] with

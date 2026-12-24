@@ -63,7 +63,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
         {
             r = await Inner(c, full, progress, cancel).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception e) when (e is OperationCanceledException or SourceBusyException)
         {
             throw;
         }
@@ -74,7 +74,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
                 Raw = e.Message
             };
         }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e)
         {
             r = CheckResult.CannotCheck("복구냥", "검사하다가 예상하지 못한 내용을 만나 멈췄습니다.") with
             {
@@ -82,14 +82,12 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             };
         }
 
-        // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
-        if (r.State == CheckState.FullPassed && !r.Checksum && c.Marks.HasFlag(Mark.OverlapsDeleted) && c.Engine != Engine.PhotoRec)
-            r = r with
-            {
-                State = CheckState.SamplePassed,
-                Reason = "끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요."
-            };
-        ws.Store.SetCheck(c.Id, r.State, r.Reason, r.Tool, r.Raw, r.Checksum);
+        var (state, reason) = ws.Store.SetCheck(c.Id, r.State, r.Reason, r.Tool, r.Raw, r.Checksum); // 자리 표시까지 따진 결론은 목록이 낸다
+        r = r with
+        {
+            State = state,
+            Reason = reason
+        };
         if (r.Media is { } m)
             ws.Store.SetMedia(c.Id, m.Taken, m.Camera, m.Width, m.Height, m.Duration, m.Codec);
         return r;
@@ -121,9 +119,9 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             return gone;
         ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
         if (Jpeg.Contains(ext))
-            return JpegCheck.Run(bytes!);
+            return JpegCheck.Run(bytes!, cancel);
         if (ext == ".png")
-            return PngCheck.Run(bytes!);
+            return PngCheck.Run(bytes!, cancel);
         if (ext == ".pdf")
             return PdfCheck.Run(bytes!, cancel);
         if (bytes is not null)
@@ -145,19 +143,43 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
 
     async Task<CheckResult> HeadAsync(Candidate c, string ext, CancellationToken cancel)
     {
-        // 첫머리와 "모두 0"만 보려고 큰 파일을 통째로 읽지는 않는다.
-        if (c.Size <= InMemory || c.Stage is not null)
+        bool known = Signatures.TryGetValue(ext, out var sig);
+        if (c.Size > InMemory && c.Stage is null)
+        {
+            // 첫머리와 "모두 0"만 보려고 큰 파일을 통째로 읽지는 않는다. 앞에서 끝까지 고르게 서른두 곳만 읽어 본다.
+            if (Direct(c) is not { } s)
+                return CheckResult.CannotCheck("첫머리 확인", "내용이 있던 자리를 끝까지 알 수 없어 검사하지 못했습니다.");
+            var b = new byte[64 << 10];
+            bool zero = true, fits = true;
+            for (int i = 0; i < 32; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                s.Position = (c.Size - b.Length) / 31 * i;
+                int n = s.ReadAtLeast(b, b.Length, false);
+                if (n < b.Length)
+                    return CheckResult.Damaged("첫머리 확인", "적힌 크기만큼 읽을 수 없습니다.");
+                if (i == 0)
+                    fits = !known || sig!.Any(m => b.AsSpan().StartsWith(m));
+                zero &= b.AsSpan().IndexOfAnyExcept((byte)0) < 0;
+            }
+
+            if (zero)
+                return CheckResult.Broken("첫머리 확인", "이름은 남아 있지만, 살펴본 서른두 곳이 모두 비어 있습니다(0).");
+            if (!fits)
+                return CheckResult.Broken("첫머리 확인", $"이름은 {ext}인데 내용은 그 형식이 아닙니다.");
+        }
+        else
         {
             using var head = new HeadStream();
             var info = await extractor.CopyAsync(c, head, null, cancel).ConfigureAwait(false);
             if (Gone(c, info) is { } gone)
                 return gone;
             ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
-            if (Signatures.TryGetValue(ext, out var sig) && !sig.Any(m => head.Head.AsSpan().StartsWith(m)))
+            if (known && !sig!.Any(m => head.Head.AsSpan().StartsWith(m)))
                 return CheckResult.Broken("첫머리 확인", $"이름은 {ext}인데 내용은 그 형식이 아닙니다.");
         }
 
-        return new CheckResult(Signatures.ContainsKey(ext) ? CheckState.FormatOnly : CheckState.CannotCheck, Signatures.ContainsKey(ext) ? "파일 종류만 확인했습니다. 내용이 온전한지는 아직 모릅니다." : "복구냥이 검사할 수 없는 종류의 파일입니다. 저장한 뒤 직접 열어 확인해 주세요.", "첫머리 확인");
+        return new CheckResult(known ? CheckState.FormatOnly : CheckState.CannotCheck, known ? "파일 종류만 확인했습니다. 내용이 온전한지는 아직 모릅니다." : "복구냥이 검사할 수 없는 종류의 파일입니다. 저장한 뒤 직접 열어 확인해 주세요.", "첫머리 확인");
     }
 
     async Task<CheckResult> VideoAsync(Candidate c, bool full, IProgress<double>? progress, CancellationToken cancel)

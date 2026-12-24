@@ -62,6 +62,35 @@ public sealed class Workspace : IDisposable
         }
     }
 
+    /// <summary>저장할 곳의 판정. 작업 폴더 안이면 막는다. 작업을 지울 때 저장한 파일까지 함께 지워지기 때문이다.</summary>
+    public Verdict CheckSave(string path, long need = 0, bool large = false)
+    {
+        var v = Guard.Check(path, need, large);
+        if (!v.Ok)
+            return v;
+        // 링크나 짧은 이름으로 돌아 들어와도 알아보도록, 있는 데까지 실제로 열어 본 위치로 견준다.
+        return Root.Contains(path) || (Real(path) + "\\").StartsWith(Real(Path) + "\\", StringComparison.OrdinalIgnoreCase) ? v with
+        {
+            Deny = Deny.WorkFolder,
+            Message = "여기는 작업 폴더 안입니다. 작업을 지울 때 저장한 파일도 함께 지워질 수 있으니 다른 폴더를 골라 주세요."
+        } : v;
+    }
+
+    /// <summary>작업 폴더가 이 폴더 안에 있는지.</summary>
+    public bool IsBelow(string folder) => (Real(Path) + "\\").StartsWith(Real(folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    static string Real(string path)
+    {
+        string full = System.IO.Path.GetFullPath(path), rest = "";
+        for (string? p = full; p is not null; p = System.IO.Path.GetDirectoryName(p))
+        {
+            if (Directory.Exists(p))
+                return new DiskLocator().Locate(p).FinalPath is { Length: > 0 } f ? System.IO.Path.Combine(f, rest) : full;
+            rest = System.IO.Path.Combine(System.IO.Path.GetFileName(p), rest);
+        }
+
+        return full;
+    }
+
     public string Full(string relative)
     {
         string f = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relative));

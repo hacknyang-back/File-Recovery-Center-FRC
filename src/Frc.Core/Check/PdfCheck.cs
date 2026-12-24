@@ -15,6 +15,24 @@ public static class PdfCheck
         public int At { get; } = at;
     }
 
+    sealed class Heavy() : Exception("너무 복잡합니다.");
+    /// <summary>한 번의 검사에서 쓰는 힘의 한도. 작은 PDF로도 끝없이 일을 시킬 수 있어 문서 전체에서 함께 센다.</summary>
+    sealed class Work(CancellationToken cancel)
+    {
+        int _left = 10_000_000;
+        /// <summary>확인 값이 없는 사진(JPEG)이 든 문서인지. 그러면 통과해도 "확인 값이 맞았다"고 하지 않는다.</summary>
+        public bool Photo;
+        public CancellationToken Cancel => cancel;
+
+        public void Spend()
+        {
+            if (--_left < 0)
+                throw new Heavy();
+            if ((_left & 0xFFF) == 0)
+                cancel.ThrowIfCancellationRequested();
+        }
+    }
+
     enum K
     {
         Null,
@@ -35,10 +53,10 @@ public static class PdfCheck
     }
 
     static readonly V Nothing = new(K.Null);
-    sealed class Lexer(byte[] d, int at, int end)
+    sealed class Lexer(byte[] d, int at, int end, Work work)
     {
         public int At = at;
-        int _depth, _made;
+        int _depth;
         public static bool Space(byte b) => b is 0 or 9 or 10 or 12 or 13 or 32;
         static bool Delim(byte b) => b is (byte)'(' or (byte)')' or (byte)'<' or (byte)'>' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)'/' or (byte)'%';
         public void Skip()
@@ -100,8 +118,9 @@ public static class PdfCheck
             Skip();
             if (At >= end)
                 throw new Bad("도중에 끊겼습니다.", At);
-            if (++_made > 20_000_000 || _depth > 100)
-                throw new Bad("너무 복잡합니다.", At);
+            work.Spend();
+            if (_depth > 100)
+                throw new Bad("묶음이 너무 깊습니다.", At);
             byte b = d[At];
             int s = At;
             if (b == '/')
@@ -240,6 +259,18 @@ public static class PdfCheck
     sealed record Obj(int At, V Value, int DataAt, int DataLen);
     public static CheckResult Run(byte[] d, CancellationToken cancel)
     {
+        try
+        {
+            return Run(d, new Work(cancel));
+        }
+        catch (Heavy)
+        {
+            return CheckResult.CannotCheck(Tool, "지나치게 복잡하게 만든 문서라 끝까지 검사하지 않았습니다.");
+        }
+    }
+
+    static CheckResult Run(byte[] d, Work work)
+    {
         if (d.Length < 32 || !d.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
             return CheckResult.Broken(Tool, "PDF 문서가 아닙니다.");
         var objs = new Dictionary<long, List<Obj>>();
@@ -250,15 +281,15 @@ public static class PdfCheck
         int lastEof = -1;
         try
         {
-            var x = new Lexer(d, 0, d.Length);
+            var x = new Lexer(d, 0, d.Length, work);
             while (!x.End)
             {
-                cancel.ThrowIfCancellationRequested();
+                work.Cancel.ThrowIfCancellationRequested();
                 int s = x.At;
                 if (x.Eat("xref"))
                 {
                     xrefs.Add(s);
-                    Table(x, tables, d);
+                    Table(x, tables, d, work);
                     continue;
                 }
 
@@ -356,8 +387,8 @@ public static class PdfCheck
         bool looseXref = false;
         foreach (var o in objs.Values.SelectMany(l => l).Where(o => o.DataLen > 0))
         {
-            cancel.ThrowIfCancellationRequested();
-            var r = Stream(d, o, out byte[]? plain, out string? why);
+            work.Cancel.ThrowIfCancellationRequested();
+            var r = Stream(d, o, work, out byte[]? plain, out string? why);
             if (r == false)
                 return CheckResult.Damaged(Tool, $"{PngCheck.Percent(o.DataAt, d.Length)} 지점의 내용이 깨졌습니다.") with
                 {
@@ -371,9 +402,9 @@ public static class PdfCheck
 
             if (plain is null)
                 continue;
-            if (o.Value["Type"]?.Is("ObjStm") == true && !Inner(plain, o.Value, inner))
+            if (o.Value["Type"]?.Is("ObjStm") == true && !Inner(plain, o.Value, inner, work, ref looseXref))
                 return CheckResult.Damaged(Tool, "묶어 둔 조각을 읽을 수 없습니다.");
-            if (o.Value["Type"]?.Is("XRef") == true && !XrefStream(plain, o.Value, tables))
+            if (o.Value["Type"]?.Is("XRef") == true && !XrefStream(plain, o.Value, tables, work))
                 return CheckResult.Damaged(Tool, "문서의 목차를 읽을 수 없습니다.");
         }
 
@@ -396,10 +427,10 @@ public static class PdfCheck
             {
                 Raw = blindWhy
             };
-        return CheckResult.Pass(Tool, true, info);
+        return CheckResult.Pass(Tool, !work.Photo, info);
     }
 
-    static void Table(Lexer x, List<(long, long)> into, byte[] d)
+    static void Table(Lexer x, List<(long, long)> into, byte[] d, Work work)
     {
         for (; ; )
         {
@@ -414,6 +445,7 @@ public static class PdfCheck
                 throw new Bad("목차가 잘못됐습니다.", s);
             for (long i = 0; i < n; i++)
             {
+                work.Spend();
                 if (!x.Int(out long at) || !x.Int(out _))
                     throw new Bad("목차가 잘못됐습니다.", x.At);
                 x.Skip();
@@ -426,7 +458,7 @@ public static class PdfCheck
     }
 
     /// <summary>true는 확인됨, false는 깨짐, null은 확인할 방법이 없음.</summary>
-    static bool? Stream(byte[] d, Obj o, out byte[]? plain, out string? why)
+    static bool? Stream(byte[] d, Obj o, Work work, out byte[]? plain, out string? why)
     {
         plain = null;
         why = null;
@@ -456,7 +488,11 @@ public static class PdfCheck
         }
 
         if (names[0] is "DCTDecode" or "DCT")
-            return Jpeg(data.ToArray(), names.Count == 1, out why);
+        {
+            work.Photo = true;
+            return Jpeg(data.ToArray(), names.Count == 1, work, out why);
+        }
+
         if (names[0] is not ("FlateDecode" or "Fl"))
         {
             why = names[0];
@@ -475,6 +511,7 @@ public static class PdfCheck
         var src = new ByteSource(d, o.DataAt + 2, o.DataAt + o.DataLen);
         var z = new Inflater(src, b =>
         {
+            work.Cancel.ThrowIfCancellationRequested();
             adler.Add(b);
             m?.Write(b);
         }, need ? 256 << 20 : 4L << 30);
@@ -513,14 +550,14 @@ public static class PdfCheck
             plain = m!.ToArray();
         else if (names.Count > 1 && names[1] is "DCTDecode" or "DCT")
         {
-            if (Jpeg(m!.ToArray(), names.Count == 2, out why) == false)
+            if (Jpeg(m!.ToArray(), names.Count == 2, work, out why) == false)
                 return false;
         }
 
         return ok;
     }
 
-    static bool? Jpeg(byte[] j, bool only, out string? why)
+    static bool? Jpeg(byte[] j, bool only, Work work, out string? why)
     {
         why = null;
         if (!only)
@@ -529,7 +566,7 @@ public static class PdfCheck
             return null;
         }
 
-        var r = JpegCheck.Run(j);
+        var r = JpegCheck.Run(j, work.Cancel);
         why = r.Raw ?? r.Reason;
         return r.State switch
         {
@@ -539,20 +576,38 @@ public static class PdfCheck
         };
     }
 
-    static bool Inner(byte[] p, V dict, Dictionary<long, V> into)
+    /// <summary>묶어 둔 조각들을 푼다. 조각은 다음 조각이 시작되는 자리까지만 읽는다. 같은 자리를 여러 번 가리키게 만들면 작은 파일로 엄청난 양을 읽게 할 수 있어 한 번만 읽고 표시해 둔다.</summary>
+    static bool Inner(byte[] p, V dict, Dictionary<long, V> into, Work work, ref bool odd)
     {
         long n = dict["N"]?.Num ?? 0, first = dict["First"]?.Num ?? 0;
         if (n < 0 || n > 1_000_000 || first < 0 || first > p.Length)
             return false;
         try
         {
-            var h = new Lexer(p, 0, (int)first);
+            var h = new Lexer(p, 0, (int)first, work);
+            var list = new List<(int At, long Num)>();
             for (int i = 0; i < n; i++)
             {
+                work.Spend();
                 if (!h.Int(out long num) || !h.Int(out long at) || first + at >= p.Length)
                     return false;
-                into[num] = new Lexer(p, (int)(first + at), p.Length).Value();
+                list.Add(((int)(first + at), num));
             }
+
+            list.Sort();
+            for (int i = 0; i < list.Count; i++)
+                if (i > 0 && list[i].At == list[i - 1].At)
+                {
+                    odd = true;
+                    into[list[i].Num] = into[list[i - 1].Num];
+                }
+                else
+                {
+                    int next = i + 1;
+                    while (next < list.Count && list[next].At == list[i].At)
+                        next++;
+                    into[list[i].Num] = new Lexer(p, list[i].At, next < list.Count ? list[next].At : p.Length, work).Value();
+                }
 
             return true;
         }
@@ -562,7 +617,7 @@ public static class PdfCheck
         }
     }
 
-    static bool XrefStream(byte[] p, V dict, List<(long, long)> into)
+    static bool XrefStream(byte[] p, V dict, List<(long, long)> into, Work work)
     {
         var w = dict["W"]?.Items?.Select(v => (int)Math.Clamp(v.Num, 0, 8)).ToArray();
         if (w is not { Length: 3 })
@@ -608,6 +663,7 @@ public static class PdfCheck
         for (int i = 0; i + 1 < idx.Count; i += 2)
             for (long k = 0; k < idx[i + 1]; k++)
             {
+                work.Spend();
                 if (at + row > p.Length)
                     return false;
                 long Field(int s, int n)

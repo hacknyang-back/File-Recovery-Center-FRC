@@ -104,7 +104,7 @@ public class JobTests
         Practise(t["p.img"]);
         using var src = SourceReader.OpenImage(t["p.img"]);
         var disk = FakeDevices.Usb(91);
-        var devices = new FakeDevices(disk);
+        var devices = new FakeDevices([disk, .. new DiskLocator().Locate(t.Path).Disks.Select(n => FakeDevices.Usb(n, "작업 디스크"))]);
         var plan = new JobPlan(Situation.Formatted, Method.Preserve, "시험 USB", src.Length, All)
         {
             BlockKey = disk.BlockKey,

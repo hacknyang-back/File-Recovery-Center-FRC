@@ -50,6 +50,13 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         return SafeNames.Relative(root, folder, name);
     }
 
+    /// <summary>원래 폴더 이름을 살리다 보면 작업 폴더 안으로 들어갈 수 있다. 그때는 저장 폴더 바로 아래에 둔다.</summary>
+    string Place(string folder, Candidate c, SaveOptions o)
+    {
+        string want = PlanPath(folder, c, o);
+        return ws.CheckSave(Path.Combine(folder, want)).Deny == Deny.WorkFolder ? SafeNames.Relative(folder, "", Path.GetFileName(want)) : want;
+    }
+
     public async Task<SaveResult> SaveAsync(string folder, IReadOnlyList<long> ids, SaveOptions o, IProgress<SaveProgress>? progress, CancellationToken cancel, long reserve = 64L << 20)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -63,6 +70,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         long total = all.Sum(c => c.Size), done = 0;
         int failed = 0;
         using var root = new SafeRoot(ws.Guard, folder);
+        bool around = ws.IsBelow(folder);
         bool fat = ws.Guard.Check(folder).Place.FileSystem is "FAT32" or "FAT";
         for (int i = 0; i < all.Count; i++)
         {
@@ -107,7 +115,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             string? temp = null;
             try
             {
-                string want = PlanPath(folder, c, o);
+                string want = around ? Place(folder, c, o) : PlanPath(folder, c, o);
                 Extracted got;
                 string sha;
                 var (f, tempRel) = root.CreateUnique(SafeNames.Relative(folder, Path.GetDirectoryName(want), "~" + c.Id + Temporary));
@@ -126,10 +134,9 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                         continue;
                     }
 
-                    f.Position = 0;
-                    sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(f, cancel).ConfigureAwait(false));
                 }
 
+                sha = await Task.Run(() => HashOnDisk(temp, cancel), cancel).ConfigureAwait(false);
                 if (sha != got.Sha256)
                 {
                     File.Delete(temp);
@@ -151,6 +158,9 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 string rel = Publish(root, temp, want);
                 temp = null;
                 string full = Path.Combine(folder, rel);
+                bool risky = SafeNames.IsRisky(rel);
+                if (risky)
+                    MarkOfWeb(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
                 if (c.Modified is { } when && when.Year is > 1980 and < 2100)
                     try
                     {
@@ -160,9 +170,6 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                     {
                     }
 
-                bool risky = SafeNames.IsRisky(rel);
-                if (risky)
-                    MarkOfWeb(full);
                 seen.TryAdd(sha, rel);
                 ws.Store.SetSaved(c.Id, full);
                 string planned = c.NameState == NameState.None ? Path.GetFileName(rel) : c.Name;
@@ -207,6 +214,48 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));
         ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}");
         return new SaveResult(end, folder, items, clock.Elapsed, message);
+    }
+
+    /// <summary>
+    /// 방금 쓴 파일을 장치에서 다시 읽어 해시를 낸다. 그냥 읽으면 Windows가 메모리에 남아 있는 내용을 돌려주므로
+    /// 장치에 잘못 적혔어도 알 수 없다. 그래서 메모리를 거치지 않는 읽기(NO_BUFFERING)를 쓴다.
+    /// 그렇게 열 수 없는 곳(일부 네트워크 폴더)이면 보통 읽기로 대신한다.
+    /// </summary>
+    internal static unsafe string HashOnDisk(string f, CancellationToken cancel)
+    {
+        const int block = 1 << 20;
+        Microsoft.Win32.SafeHandles.SafeFileHandle h;
+        try
+        {
+            h = File.OpenHandle(f, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, (FileOptions)0x20000000);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            h = File.OpenHandle(f, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, FileOptions.SequentialScan);
+        }
+
+        void* p = System.Runtime.InteropServices.NativeMemory.AlignedAlloc(block, 4096);
+        try
+        {
+            using (h)
+            using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                var b = new Span<byte>(p, block);
+                for (long at = 0;;)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    int n = RandomAccess.Read(h, b, at);
+                    sha.AppendData(b[..n]);
+                    at += n;
+                    if (n < block)
+                        return Convert.ToHexStringLower(sha.GetHashAndReset());
+                }
+            }
+        }
+        finally
+        {
+            System.Runtime.InteropServices.NativeMemory.AlignedFree(p);
+        }
     }
 
     static string Publish(SafeRoot root, string temp, string want)

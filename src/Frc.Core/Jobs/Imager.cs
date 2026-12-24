@@ -245,7 +245,10 @@ public static class Imager
                     }
 
                     one.Clear();
-                    int n = src.Next(buf, one);
+                    // 고장 난 장치는 읽기 명령 하나에 몇 분씩 대답하지 않기도 한다. 그래도 취소는 바로 듣는다.
+                    var next = Task.Run(() => src.Next(buf, one), CancellationToken.None);
+                    Task.WaitAny([next], Timeout.Infinite, cancel);
+                    int n = next.GetAwaiter().GetResult();
                     if (n == 0)
                         break;
                     f.Write(buf, 0, n);
@@ -276,6 +279,10 @@ public static class Imager
                     else
                         sha = Convert.ToHexStringLower(hash.GetHashAndReset());
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                end = ImageEnd.Cancelled;
             }
             catch (SourceLostException e)
             {

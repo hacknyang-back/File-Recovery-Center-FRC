@@ -36,8 +36,10 @@ public sealed class ShelfPage : Page
             string name = i.Plan?.SourceName ?? Path.GetFileName(i.Folder), about = $"{i.Created:yyyy-MM-dd HH:mm}, {(i.Plan is { } p ? Situations.Label(p.Situation) + ", " : "")}{(mine ? "지금 열려 있음" : i.StatusText)}, {Text.Count(i.Found)}개 찾음, {Text.Size(i.Bytes)} 차지";
             var acts = Ui.Row(Ui.Press(mine ? "돌아가기" : "결과 열기", () => Open(i, mine), "Primary", $"{name} 결과 열기").At(r: 8), Ui.Press("삭제", () => Delete(i), "DangerBtn", $"{name} 작업 삭제"));
             ((Button)acts.Children[0]).IsEnabled = mine || i.Problem is null && !i.Busy;
-            ((Button)acts.Children[1]).IsEnabled = !mine;
+            ((Button)acts.Children[1]).IsEnabled = !mine && i.Problem is null && !i.Busy;
             var col = Ui.Col(Ui.Say(name, 16, bold: true), Ui.Say(about, 14, "Sub").At(t: 3));
+            if (i.Problem is not null)
+                col.Children.Add(Ui.Say("복구냥이 만든 작업인지 확인할 수 없어 여기서는 지우지 않습니다. 필요 없는 폴더라면 탐색기에서 직접 지워 주세요. " + i.Folder, 13, "Sub").At(t: 4));
             if (i.Status == JobStatus.DeviceStopped)
                 col.Children.Add(Ui.Say("장치 문제로 멈춘 작업입니다. 이 장치를 다시 읽지 말고, 중요한 자료라면 전문 복구 업체에 문의해 주세요.", 14, "Suspect").At(t: 4));
             _list.Children.Add(Ui.Card(Ui.Grid("", "* a", col, acts.Middle().Cell(0, 1))).At(b: 10).Named(name));
@@ -68,7 +70,7 @@ public sealed class ShelfPage : Page
                 return;
             }
 
-            Shell.Go(j.Store.Get("quick") is null ? new SearchPage(Shell) : new ResultPage(Shell));
+            Shell.Go(!j.QuickDone && j.View.Count() == 0 ? new SearchPage(Shell) : new ResultPage(Shell));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Native.SqliteException)
         {

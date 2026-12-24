@@ -78,6 +78,7 @@ public static class EngineProcess
             var errTask = ReadTail(stderr);
             Task outTask = Task.Run(() => onStdout is null ? Drain(stdout) : onStdout(stdout, stopReading.Token), CancellationToken.None);
             EngineEnd? forced = null;
+            bool stuck = false;
             var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var wait = new ProcessWait(process);
             var reg = ThreadPool.RegisterWaitForSingleObject(wait, (_, _) => exited.TrySetResult(), null, Timeout.Infinite, true);
@@ -112,7 +113,10 @@ public static class EngineProcess
                     if (forced is not null)
                     {
                         Win32.TerminateJobObject(job, 0xDEAD);
-                        await exited.Task.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None).ConfigureAwait(false);
+                        // 장치가 대답하지 않으면 읽던 명령이 끝날 때까지 죽지 않는 프로세스가 있다. 그때는 기다리지 않고 두고 간다. 작업 개체에 묶여 있어 장치가 대답하는 대로 끝난다.
+                        stuck = await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(15), CancellationToken.None)).ConfigureAwait(false) != exited.Task;
+                        if (stuck)
+                            break;
                     }
                 }
             }
@@ -124,6 +128,12 @@ public static class EngineProcess
 
             if (forced is not null)
                 stopReading.CancelAfter(TimeSpan.FromSeconds(5));
+            if (stuck)
+            {
+                stopReading.Cancel();
+                return new EngineResult(forced!.Value, 0xDEAD, clock.Elapsed, "", (long)acc.Io.ReadBytes, (long)acc.Io.WriteBytes);
+            }
+
             Exception? readError = null;
             try
             {

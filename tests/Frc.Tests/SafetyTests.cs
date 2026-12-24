@@ -115,6 +115,7 @@ public class PlaceTests
 
 public class WriteGuardTests
 {
+    static DiskInfo Pc => FakeDevices.Usb(0, "PC에 달린 디스크");
     static WriteGuard Guard(Func<string, Place> where, params DiskInfo[] disks) => new(new FakeLocator(where), new FakeDevices(disks), SourceRef.Device(disks[0], @"E:\"));
     [Fact]
     public void 같은_디스크의_다른_드라이브도_막는다()
@@ -126,7 +127,7 @@ public class WriteGuardTests
     }
 
     [Fact]
-    public void 다른_디스크는_된다() => Assert.True(Guard(_ => FakeLocator.On(0), FakeDevices.Usb(3)).Check(@"D:\x").Ok);
+    public void 다른_디스크는_된다() => Assert.True(Guard(_ => FakeLocator.On(0), FakeDevices.Usb(3), Pc).Check(@"D:\x").Ok);
     [Theory]
     [InlineData(PlaceKind.Network), InlineData(PlaceKind.VirtualDisk), InlineData(PlaceKind.StorageSpaces), InlineData(PlaceKind.Unknown)]
     public void 모르는_위치는_막는다(PlaceKind k) => Assert.Equal(Deny.Undeterminable, Guard(p => new Place(k, [], p, null), FakeDevices.Usb(3)).Check(@"Z:\x").Deny);
@@ -135,10 +136,11 @@ public class WriteGuardTests
     [Fact]
     public void 다시_꽂아_번호가_바뀌어도_같은_장치를_막는다()
     {
-        var devices = new FakeDevices(FakeDevices.Usb(3));
+        var devices = new FakeDevices(FakeDevices.Usb(3), Pc);
         int where = 0;
         var g = new WriteGuard(new FakeLocator(_ => FakeLocator.On(where)), devices, SourceRef.Device(devices.Disks[0], null));
         Assert.True(g.Check(@"D:\x").Ok);
+        devices.Disks.RemoveAt(1);
         devices.Disks[0] = FakeDevices.Usb(0, layout: "다시 나눈 파티션"); // 0번으로 다시 잡혔고 파티션 표도 바뀌었다
         Assert.Equal(Deny.SameDisk, g.Check(@"D:\x").Deny);
         devices.Disks[0] = FakeDevices.Usb(0, serial: "S2"); // 다른 장치
@@ -149,14 +151,14 @@ public class WriteGuardTests
     public void 큰_파일을_못_담는_파일시스템과_모자란_공간을_알린다()
     {
         using var t = new Temp();
-        var g = Guard(p => FakeLocator.On(0, p, "FAT32"), FakeDevices.Usb(3));
+        var g = Guard(p => FakeLocator.On(0, p, "FAT32"), FakeDevices.Usb(3), Pc);
         Assert.Equal(Deny.NoLargeFiles, g.Check(t.Path, needLargeFiles: true).Deny);
         Assert.Equal(Deny.NoSpace, g.Check(t.Path, needBytes: long.MaxValue / 2).Deny);
         Assert.True(g.Check(t.Path, needBytes: 1, tryWrite: true).Ok);
         Assert.Empty(Directory.GetFileSystemEntries(t.Path));
     }
 
-    static readonly FakeDevices Usb = new(FakeDevices.Usb(9));
+    static readonly FakeDevices Usb = new(FakeDevices.Usb(9), Pc);
     static WriteGuard Real() => new(new FakeLocator(p => FakeLocator.On(0, p)), Usb, SourceRef.Device(Usb.Disks[0], null));
     [Fact]
     public void 막힌_곳에는_폴더도_만들지_않는다()

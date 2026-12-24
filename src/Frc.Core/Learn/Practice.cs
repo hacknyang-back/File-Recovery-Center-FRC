@@ -9,6 +9,7 @@ public sealed record PracticeAnswer(string Name, string What, string Expect, str
 public static class Practice
 {
     public const string FileName = "practice.img";
+    public const long Size = 48L << 20;
     /// <param name = "photos">사진 네 장(JPEG). 화면 프로그램이 그 자리에서 그려 준다.</param>
     public static List<PracticeAnswer> Create(string path, IReadOnlyList<byte[]> photos)
     {
@@ -17,7 +18,7 @@ public static class Practice
         var list = new List<PracticeAnswer>();
         void Answer(string name, byte[] data, string what, string expect) => list.Add(new PracticeAnswer(name, what, expect, Convert.ToHexStringLower(SHA256.HashData(data))));
         byte[] note = Encoding.UTF8.GetBytes("복구냥 연습 메모\n중요한 파일은 두 군데에 보관하기.\n"), doc = Docx("복구냥 연습 보고서"), fresh = Noise(photos[2].Length, 7);
-        using var f = new ImageForge(path, ForgeFs.Fat32);
+        using var f = new ImageForge(path, ForgeFs.Fat32, Size);
         f.Write(@"여행\바다.jpg", photos[0]);
         f.Write(@"여행\산.jpg", photos[1], 3, 2);
         f.Write(@"여행\고양이.jpg", photos[2]);

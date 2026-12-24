@@ -38,9 +38,10 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
     /// <summary>작업 디스크에 늘 남겨 둘 여유. 이보다 줄면 PhotoRec을 멈추고 그때까지 찾은 것을 보여 준다.</summary>
     public long Reserve { get; init; } = 2L << 30;
 
-    public async Task<CarveResult> RunAsync(SourceReader src, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel)
+    public async Task<CarveResult> RunAsync(SourceReader src, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel, IReadOnlyList<Extent>? unread = null)
     {
         string dir = ws.EngineDir("photorec");
+        byte[]? before = src.IsDevice ? Ends(src) : null;
         var formats = kinds.SelectMany(k => Formats[k]).Distinct().ToList();
         if (formats.Count == 0)
             throw new ArgumentException("찾을 종류가 없습니다.");
@@ -53,7 +54,7 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         };
         var screen = new Screen();
         var live = ws.Store.LiveExtents();
-        var book = new Book(dir, ws, live);
+        var book = new Book(dir, ws, live, unread ?? []);
         bool space = false;
         long found = 0;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -106,12 +107,16 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         string log = Path.Combine(dir, "photorec.log");
         bool syntax = File.Exists(log) && File.ReadAllText(log).Contains("Syntax error in command line", StringComparison.Ordinal);
         CarveEnd end = r.Ok && !syntax && book.Started ? CarveEnd.Completed : space ? CarveEnd.OutOfSpace : cancel.IsCancellationRequested ? CarveEnd.Cancelled : CarveEnd.EngineFailed;
+        // PhotoRec은 장치가 도중에 빠져도 오류를 기록에만 남기고 끝까지 간 것처럼 끝난다.
+        bool lost = end == CarveEnd.Completed && src.IsDevice && (Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
+        if (lost)
+            end = CarveEnd.EngineFailed;
         string msg = end switch
         {
             CarveEnd.Completed => "정밀 검색이 끝났습니다.",
             CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
-            _ => $"정밀 검색이 끝까지 가지 못했습니다. {(r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+            _ => $"정밀 검색이 끝까지 가지 못했습니다. {(lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
         };
         ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 결과 {found} 올리지 않음 {book.Held} {command}");
         return new CarveResult(end, r, found, book.Held, msg);
@@ -121,6 +126,24 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
     private static partial Regex PassLine();
     [GeneratedRegex(@"Estimated time to completion (\d+)h(\d+)m(\d+)")]
     private static partial Regex LeftLine();
+    [GeneratedRegex(@"pread\(\d+,(\d+),buffer,(\d+)\([^)]*\)\) (?:lseek err|read err|ReadFile)")]
+    private static partial Regex ReadError();
+    /// <summary>PhotoRec의 기록에 읽기 오류가 있는지. 장치 끝을 살짝 넘겨 읽다가 나는 오류는 원래 있는 일이라 세지 않는다.</summary>
+    internal static bool LostReads(string log, long sectors) => ReadError().Matches(log).Any(m => long.TryParse(m.Groups[1].Value, out long n) && long.TryParse(m.Groups[2].Value, out long at) && at + n < sectors);
+    /// <summary>장치의 맨 앞과 맨 끝 조각. 읽히지 않으면 null이다.</summary>
+    static byte[]? Ends(SourceReader src)
+    {
+        try
+        {
+            var b = new byte[8192];
+            return src.Read(0, b.AsSpan(0, 4096)) == 4096 && src.Read(src.Length - 4096, b.AsSpan(4096)) == 4096 ? b : null;
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     internal static CarveProgress? Parse(string screen)
     {
         var m = PassLine().Match(screen);
@@ -132,7 +155,7 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
     }
 
     /// <summary>report.xml을 덧붙은 만큼만 읽으며 완성된 파일을 결과에 올린다.</summary>
-    internal sealed partial class Book(string dir, Workspace ws, List<Extent> live)
+    internal sealed partial class Book(string dir, Workspace ws, List<Extent> live, IReadOnlyList<Extent> unread)
     {
         long _pos;
         readonly StringBuilder _rest = new();
@@ -175,6 +198,9 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
             _waiting = still;
             if (batch.Count > 0)
                 ws.Store.Add(batch);
+            var holes = batch.Where(b => unread.Count > 0 && b.Item2.Any(x => TskEngine.Touches(unread, x.Start, x.Length))).Select(b => (b.Item1.Id, Mark.Unread)).ToList();
+            if (holes.Count > 0)
+                ws.Store.AddMarks(holes);
             return batch.Count(b => b.Item1.Deleted);
         }
 

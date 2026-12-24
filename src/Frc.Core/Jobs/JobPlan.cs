@@ -102,7 +102,7 @@ public static class DeviceText
     }
 
     /// <summary>이 장치를 고를 수 있는지와 까닭.</summary>
-    public static (Block Why, string? Text) Judge(DiskInfo d, VolumeInfo? v) => d.IsSystem ? (Block.System, "지금 사용 중인 Windows 디스크입니다. 이 판에서는 고를 수 없습니다. 이 디스크를 다른 PC에 연결해 찾아 주세요.") : v?.Locked == true ? (Block.Locked, "잠겨 있습니다. Windows 탐색기에서 잠금을 해제한 뒤 새로 고침을 눌러 주세요.") : d.Undeterminable ? (Block.Undeterminable, "가상 디스크나 저장소 공간은 이 판에서 지원하지 않습니다.") : d.Health == Health.Warning ? (Block.Failing, "상태 주의: 고장이 의심됩니다.") : (Block.None, null);
+    public static (Block Why, string? Text) Judge(DiskInfo d, VolumeInfo? v) => d.IsSystem ? (Block.System, "지금 사용 중인 Windows 디스크입니다. 이 판에서는 고를 수 없습니다. 이 디스크를 다른 PC에 연결해 찾아 주세요.") : v?.Locked == true ? (Block.Locked, "잠겨 있습니다. Windows 탐색기에서 잠금을 해제한 뒤 새로 고침을 눌러 주세요.") : d.Undeterminable ? (Block.Undeterminable, d.Identified ? "가상 디스크나 저장소 공간은 이 판에서 지원하지 않습니다." : "장치의 이름이나 크기를 읽지 못했습니다. 뺐다가 다시 꽂은 뒤 새로 고침을 눌러 주세요.") : d.Health == Health.Warning ? (Block.Failing, "상태 주의: 고장이 의심됩니다.") : (Block.None, null);
     /// <summary>방식 권장. 용량 숫자 하나로 정하지 않고 상황과 장치로 정한다.</summary>
     public static (Method Method, string Reason) Recommend(DiskInfo d, Situation s) => !d.External ? (Method.Preserve, "내장 디스크는 이 판에서 복사본을 만들어 찾습니다.") : Situations.WantsDeep(s) ? (Method.Preserve, "포맷했거나 열리지 않는 장치는 여러 번 읽지 않는 편이 안전합니다.") : (Method.Direct, "지운 파일은 빠른 검색으로 먼저 찾아볼 수 있습니다. 다시 구할 수 없는 자료라면 원본 보존 복구를 권합니다.");
     /// <summary>장치를 바로 읽는 방식은 일반 권한으로 열 수 있는 이동식 드라이브에만 준다.</summary>
