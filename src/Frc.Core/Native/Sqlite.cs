@@ -86,7 +86,7 @@ public sealed class Sqlite : IDisposable
         {
             using var r = Open(sql, args);
             if (!r.Read() || r.IsNull(0)) return default;
-            object v = typeof(T) == typeof(string) ? r.Text(0)! : typeof(T) == typeof(double) ? r.Real(0) : typeof(T) == typeof(int) ? (int)r.Int(0) : r.Int(0);
+            object v = typeof(T) == typeof(string) ? r.Text(0)! : typeof(T) == typeof(double) ? (object)r.Real(0) : typeof(T) == typeof(int) ? (object)(int)r.Int(0) : (object)r.Int(0); // object로 하나씩 싸지 않으면 long이 double로 바뀐다
             return (T)v;
         }
     }

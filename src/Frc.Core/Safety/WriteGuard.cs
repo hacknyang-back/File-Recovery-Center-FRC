@@ -195,6 +195,18 @@ public sealed class SafeRoot : IDisposable
         throw new IOException("같은 이름의 파일이 너무 많습니다.");
     }
 
+    /// <summary>루트 아래 폴더 하나를 통째로 지운다. 붙잡아 둔 핸들을 먼저 놓는다. 링크는 따라가지 않고 링크만 지운다.</summary>
+    public void DeleteTree(string relative)
+    {
+        lock (_gate)
+        {
+            string full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relative));
+            if (!full.StartsWith(Path + "\\", StringComparison.OrdinalIgnoreCase)) throw new IOException("저장 폴더를 벗어나는 경로입니다.");
+            foreach (var k in _dirs.Keys.Where(k => k.Equals(full, StringComparison.OrdinalIgnoreCase) || k.StartsWith(full + "\\", StringComparison.OrdinalIgnoreCase)).ToList()) { _dirs[k].Dispose(); _dirs.Remove(k); }
+            if (Directory.Exists(full)) Directory.Delete(full, true);
+        }
+    }
+
     public bool Contains(string path) => (System.IO.Path.GetFullPath(path) + "\\").StartsWith(Path + "\\", StringComparison.OrdinalIgnoreCase);
 
     public void Dispose()

@@ -13,5 +13,14 @@ switch (args.FirstOrDefault())
         var (res, text) = await EngineProcess.CaptureAsync(new EngineSpec(Path.GetFullPath(args[2]), args[3..], Path.GetFullPath(args[1])), default);
         Console.WriteLine($"{res.End} 0x{res.ExitCode:X8} {res.Took.TotalSeconds:0.00}s 읽음 {res.ReadBytes} 씀 {res.WroteBytes}\n--out\n{text[..Math.Min(4000, text.Length)]}\n--err\n{res.StdErr}");
         return 0;
-    default: Console.WriteLine("frc-lab sql <db> <query> | run <dir> <exe> args"); return 2;
+    case "score": return await HackNyang.Frc.Lab.Score.Run(args[1], args[2], args[3], args[4], args[5], args.ElementAtOrDefault(6)); // <engines> <이미지 폴더> <정답 폴더> <작업 폴더> quick|deep [이름]
+    case "engines": return HackNyang.Frc.Lab.EnginePack.Run(args[1], args[2], args[3], args[4]);
+    case "forge": // frc-lab forge <파일> fat32|exfat
+        using (var f = new HackNyang.Frc.Learn.ImageForge(args[1], args[2] == "fat32" ? HackNyang.Frc.Learn.ForgeFs.Fat32 : HackNyang.Frc.Learn.ForgeFs.ExFat))
+        {
+            byte[] R(int n, int seed) { var b = new byte[n]; new Random(seed).NextBytes(b); return b; }
+            f.Write(@"DCIM\100CANON\IMG_0001.JPG", R(30000, 1)); f.Write(@"사진\여름 휴가 😀.jpg", R(50000, 2), 3, 5); f.Write("keep.txt", R(700, 3)); f.Delete(@"DCIM\100CANON\IMG_0001.JPG"); f.Delete(@"사진\여름 휴가 😀.jpg");
+        }
+        return 0;
+    default: Console.WriteLine("frc-lab engines <푼 폴더> <zip 폴더> <출력> <engines.json>\nfrc-lab sql <db> <query> | run <dir> <exe> args"); return 2;
 }

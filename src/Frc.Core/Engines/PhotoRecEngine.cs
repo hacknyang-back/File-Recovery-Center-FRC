@@ -1,0 +1,195 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Safety;
+using HackNyang.Frc.Store;
+
+namespace HackNyang.Frc.Engines;
+
+public sealed record CarveProgress(int Pass, double Fraction, long Found, TimeSpan? Left, long StageBytes);
+
+public enum CarveEnd { Completed, Cancelled, OutOfSpace, EngineFailed }
+public sealed record CarveResult(CarveEnd End, EngineResult Engine, long Found, long NotPublished, string Message);
+
+/// <summary>
+/// PhotoRec으로 파일 모양을 찾아 꺼낸다.
+/// 결과에 올리는 조건은 셋이다. 보고서(report.xml)에 적혔고, 크기가 보고서와 같고, PhotoRec이 더는 그 파일을 쓰고 있지 않다.
+/// 갑자기 끊긴 뒤 이어 하면 같은 파일이 두 번 나오는 것을 검증에서 확인했으므로 이어하기는 하지 않는다.
+/// </summary>
+public sealed partial class PhotoRecEngine(EngineCatalog engines)
+{
+    /// <summary>PhotoRec 7.2가 아는 형식 이름. 모르는 이름을 주면 PhotoRec이 아무것도 하지 않고 끝나므로 하나씩 돌려 확인한 것만 적었다.</summary>
+    public static readonly IReadOnlyDictionary<FileKind, string[]> Formats = new Dictionary<FileKind, string[]>
+    {
+        [FileKind.Photo] = ["jpg", "png", "gif", "bmp", "tif", "psd", "crw", "orf", "rw2", "raf", "x3f", "riff", "mov"],
+        [FileKind.Video] = ["mov", "riff", "mkv", "asf", "mpg", "m2ts", "ts", "mxf", "flv"],
+        [FileKind.Document] = ["pdf", "doc", "zip"],
+        [FileKind.Audio] = ["mp3", "flac", "ogg", "riff", "mid", "amr", "aif", "asf", "au", "caf", "wv", "ape", "mov"],
+        [FileKind.Archive] = ["zip", "7z", "rar", "gz", "bz2", "xz", "tar"],
+        [FileKind.Other] = ["txt", "xml", "swf", "djv", "xcf", "indd", "dwg", "blend", "sqlite", "pst", "evt"],
+    };
+
+    /// <summary>작업 디스크에 늘 남겨 둘 여유. 이보다 줄면 PhotoRec을 멈추고 그때까지 찾은 것을 보여 준다.</summary>
+    public long Reserve { get; init; } = 2L << 30;
+
+    public async Task<CarveResult> RunAsync(SourceReader src, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel)
+    {
+        string dir = ws.EngineDir("photorec"), recup = Path.Combine(dir, "recup");
+        var formats = kinds.SelectMany(k => Formats[k]).Distinct().ToList();
+        if (formats.Count == 0) throw new ArgumentException("찾을 종류가 없습니다.");
+        string command = "partition_none,options,paranoid,keep_corrupted_file,fileopt,everything,disable," + string.Concat(formats.Select(f => f + ",enable,")) + "wholespace,search";
+        var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", recup, "/cmd", src.Path, command], dir) { TimeLimit = TimeSpan.FromDays(3), StallLimit = TimeSpan.FromMinutes(10), MemoryLimit = 3L << 30 };
+
+        var screen = new Screen(); var live = ws.Store.LiveExtents();
+        var book = new Book(dir, ws, live);
+        bool space = false; long found = 0;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        using var finished = new CancellationTokenSource();
+        var watch = Task.Run(async () =>
+        {
+            var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(700));
+            try
+            {
+                while (await tick.WaitForNextTickAsync(finished.Token).ConfigureAwait(false))
+                {
+                    found += book.Publish();
+                    if (WriteGuard.FreeSpace(ws.Path) is long free && free < Reserve) { space = true; stop.Cancel(); }
+                    string text; lock (screen) text = screen.Text();
+                    if (Parse(text) is { } p) progress?.Report(p with { Found = found, StageBytes = book.Bytes });
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, CancellationToken.None);
+
+        EngineResult r;
+        try
+        {
+            r = await EngineProcess.RunAsync(spec, async (s, ct) =>
+            {
+                var b = new byte[8192]; int n;
+                while ((n = await s.ReadAsync(b, ct).ConfigureAwait(false)) > 0) lock (screen) screen.Feed(b.AsSpan(0, n));
+            }, stop.Token).ConfigureAwait(false);
+        }
+        finally { finished.Cancel(); await watch.ConfigureAwait(false); }
+        found += book.Publish();
+        ws.Store.LinkByStart();
+
+        string log = Path.Combine(dir, "photorec.log");
+        bool syntax = File.Exists(log) && File.ReadAllText(log).Contains("Syntax error in command line", StringComparison.Ordinal);
+        CarveEnd end = r.Ok && !syntax && book.Started ? CarveEnd.Completed : space ? CarveEnd.OutOfSpace : cancel.IsCancellationRequested ? CarveEnd.Cancelled : CarveEnd.EngineFailed;
+        string msg = end switch
+        {
+            CarveEnd.Completed => "정밀 검색이 끝났습니다.",
+            CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+            CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+            _ => $"정밀 검색이 끝까지 가지 못했습니다. {(r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+        };
+        ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 결과 {found} 올리지 않음 {book.Held} {command}");
+        return new CarveResult(end, r, found, book.Held, msg);
+    }
+
+    [GeneratedRegex(@"Pass (\d+) - Reading sector\s+(\d+)/(\d+)(?:, (\d+) files found)?")] private static partial Regex PassLine();
+    [GeneratedRegex(@"Estimated time to completion (\d+)h(\d+)m(\d+)")] private static partial Regex LeftLine();
+
+    internal static CarveProgress? Parse(string screen)
+    {
+        var m = PassLine().Match(screen);
+        if (!m.Success || !long.TryParse(m.Groups[2].Value, out long at) || !long.TryParse(m.Groups[3].Value, out long all) || all <= 0) return null;
+        var l = LeftLine().Match(screen);
+        TimeSpan? left = l.Success && int.TryParse(l.Groups[1].Value, out int h) && h < 10_000 ? new TimeSpan(h, int.Parse(l.Groups[2].Value, CultureInfo.InvariantCulture), Math.Min(59, int.Parse(l.Groups[3].Value, CultureInfo.InvariantCulture))) : null;
+        return new CarveProgress(int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), Math.Clamp((double)at / all, 0, 1), 0, left, 0);
+    }
+
+    /// <summary>report.xml을 덧붙은 만큼만 읽으며 완성된 파일을 결과에 올린다.</summary>
+    internal sealed partial class Book(string dir, Workspace ws, List<Extent> live)
+    {
+        long _pos; readonly StringBuilder _rest = new(); readonly Decoder _utf8 = Encoding.UTF8.GetDecoder();
+        List<(string Name, long Size, List<Extent> Runs)> _waiting = []; readonly HashSet<string> _done = new(StringComparer.OrdinalIgnoreCase);
+        public bool Started { get; private set; }
+        public long Bytes { get; private set; }
+        public long Held => _waiting.Count;
+
+        [GeneratedRegex(@"<filename>([^<]*)</filename>")] private static partial Regex Name();
+        [GeneratedRegex(@"<filesize>(\d+)</filesize>")] private static partial Regex SizeTag();
+        [GeneratedRegex(@"<byte_run offset='\d+' img_offset='(\d+)' len='(\d+)'/>")] private static partial Regex Run();
+
+        public long Publish()
+        {
+            ReadMore();
+            var still = new List<(string, long, List<Extent>)>(); var batch = new List<(Candidate, IReadOnlyList<Extent>)>();
+            foreach (var w in _waiting)
+            {
+                if (_done.Contains(w.Name)) continue;
+                if (Find(w.Name) is not { } full || !Finished(full, w.Size)) { still.Add(w); continue; }
+                _done.Add(w.Name); Bytes += w.Size;
+                string name = Path.GetFileName(full); long start = w.Runs.Count > 0 ? w.Runs[0].Start : -1;
+                bool isLive = start >= 0 && Inside(live, start);
+                batch.Add((new Candidate
+                {
+                    Engine = Engine.PhotoRec, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = !isLive, Size = w.Size, Start = start,
+                    Stage = Path.GetRelativePath(ws.Path, full), Marks = (SafeNames.IsRisky(name) ? Mark.Risky : 0) | (isLive ? Mark.LiveCopy : 0),
+                }, w.Runs));
+            }
+            _waiting = still;
+            if (batch.Count > 0) ws.Store.Add(batch);
+            return batch.Count(b => b.Item1.Deleted);
+        }
+
+        void ReadMore()
+        {
+            string xml = Path.Combine(dir, "recup.1", "report.xml");
+            if (!File.Exists(xml)) return;
+            Started = true;
+            using var s = new FileStream(xml, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (s.Length <= _pos) return;
+            s.Position = _pos; var b = new byte[1 << 16]; var c = new char[1 << 16]; int n;
+            while ((n = s.Read(b)) > 0) { _pos += n; _rest.Append(c, 0, _utf8.GetChars(b, 0, n, c, 0)); }
+            string text = _rest.ToString(); int at = 0;
+            const string open = "<fileobject>", close = "</fileobject>";
+            while (text.IndexOf(open, at, StringComparison.Ordinal) is >= 0 and int o && text.IndexOf(close, o, StringComparison.Ordinal) is >= 0 and int e)
+            {
+                string one = text[o..e]; at = e + close.Length;
+                var name = Name().Match(one); var size = SizeTag().Match(one);
+                if (!name.Success || !size.Success || !long.TryParse(size.Groups[1].Value, out long len)) continue;
+                var runs = new List<Extent>();
+                foreach (Match m in Run().Matches(one)) if (long.TryParse(m.Groups[1].Value, out long st) && long.TryParse(m.Groups[2].Value, out long ln) && ln > 0) runs.Add(new Extent(st, ln));
+                _waiting.Add((WebUtility.HtmlDecode(name.Groups[1].Value), len, runs));
+            }
+            _rest.Clear(); _rest.Append(text.AsSpan(at));
+        }
+
+        /// <summary>보고서의 이름을 그대로 경로로 쓰지 않는다. 마지막 이름만 떼어 recup 폴더 안에서 찾는다.</summary>
+        string? Find(string reported)
+        {
+            string name = reported[(reported.LastIndexOfAny(['/', '\\']) + 1)..];
+            if (name.Length == 0 || name is "." or ".." || name.Contains(':')) return null;
+            for (int i = Directory.GetDirectories(dir, "recup.*").Length; i >= 1; i--)
+            {
+                string f = Path.Combine(dir, $"recup.{i}", name);
+                if (File.Exists(f)) return f;
+            }
+            return null;
+        }
+
+        static bool Finished(string full, long size)
+        {
+            try
+            {
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return false;
+                using var s = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read); // 누가 아직 쓰고 있으면 열리지 않는다
+                return s.Length == size;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    internal static bool Inside(List<Extent> runs, long at)
+    {
+        int lo = 0, hi = runs.Count - 1;
+        while (lo <= hi) { int m = (lo + hi) / 2; if (at < runs[m].Start) hi = m - 1; else if (at >= runs[m].Start + runs[m].Length) lo = m + 1; else return true; }
+        return false;
+    }
+}

@@ -4,4 +4,5 @@
     <AssemblyName>Frc.Core</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="Engines\engines.json" LogicalName="engines.json" /></ItemGroup>
 </Project>

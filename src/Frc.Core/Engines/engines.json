@@ -1,0 +1,170 @@
+{
+  "Packages": [
+    {
+      "Id": "sleuthkit",
+      "Name": "The Sleuth Kit",
+      "Version": "4.14.0",
+      "License": "IBM Public License 1.0, Common Public License 1.0",
+      "DownloadUrl": "https://github.com/sleuthkit/sleuthkit/releases/download/sleuthkit-4.14.0/sleuthkit-4.14.0-win32.zip",
+      "PackageSha256": "76a803a0dbbe203cf19c79e583413a2aa470aaf1f6349488f35d3ef7cb779a2a",
+      "SourceUrl": "https://github.com/sleuthkit/sleuthkit/releases/tag/sleuthkit-4.14.0",
+      "Note": "tsk_loaddb와 icat만 씁니다. 함께 오는 libewf, libvhdi, libvmdk(LGPL v3 이상), zlib(zlib 라이선스), OpenSSL 1.1(OpenSSL 라이선스), Microsoft Visual C++ 런타임은 공식 배포본에 든 그대로입니다.",
+      "Files": [
+        {
+          "Path": "tsk_loaddb.exe",
+          "Size": 1512960,
+          "Sha256": "43882a1ba8f5bb959f8493026d2fda5606ec0712373d710f4e8f073599a67da9"
+        },
+        {
+          "Path": "icat.exe",
+          "Size": 763904,
+          "Sha256": "44a562b204274b5cbe70e0afa7070553617a82fde72970a38972f22f3c7e3079"
+        },
+        {
+          "Path": "libewf.dll",
+          "Size": 1206272,
+          "Sha256": "45d96110bd1c2a0b1fb5cf136d2b38488f526ee43d5f568dac8919c99dbaf75a"
+        },
+        {
+          "Path": "libvhdi.dll",
+          "Size": 904192,
+          "Sha256": "dc510e0080c275471b91e7a902722334c4c25f881facb5a1fdf4508fe3840d56"
+        },
+        {
+          "Path": "libvmdk.dll",
+          "Size": 999424,
+          "Sha256": "aa0df79318f811d4769947cbd19f0bf932539309e04451d3755b766bf3876e6a"
+        },
+        {
+          "Path": "zlib.dll",
+          "Size": 73728,
+          "Sha256": "34149d8365db1640e93022240e756de2135a02ef4a4a71b255573ea3ab059711"
+        },
+        {
+          "Path": "libcrypto-1_1.dll",
+          "Size": 2201088,
+          "Sha256": "c4372100431007321e8fb3b41eef740dfe6e1c8a694bea251f9637209d76f207"
+        },
+        {
+          "Path": "msvcp140.dll",
+          "Size": 437816,
+          "Sha256": "8acd9e63a83f2facfc68b801f864f923eac5fb8c8a046a32fef8d622ba7d407f"
+        },
+        {
+          "Path": "vcruntime140.dll",
+          "Size": 77368,
+          "Sha256": "526d8774c67248aa62a5911acd7db667cc4bed5be2cd5dc139c6c4d5dfb9d57e"
+        },
+        {
+          "Path": "IBM-LICENSE.txt",
+          "Size": 11954,
+          "Sha256": "c44ddab37556dec46db7d443004b3479b298ef0518938c1449794292f2fd7765"
+        },
+        {
+          "Path": "cpl1.0.txt",
+          "Size": 11613,
+          "Sha256": "7b47225a5b77cb7825efc6a4d7e0ac57864c790542cf92f5080ec2bf310c00e5"
+        }
+      ]
+    },
+    {
+      "Id": "testdisk",
+      "Name": "PhotoRec, TestDisk",
+      "Version": "7.2",
+      "License": "GNU General Public License v2 이상",
+      "DownloadUrl": "https://www.cgsecurity.org/testdisk-7.2.win64.zip",
+      "PackageSha256": "e97e203ce77b6b1a3a37d01beccf069dc6c4632b579ffbb82ae739cdda229f38",
+      "SourceUrl": "https://www.cgsecurity.org/testdisk-7.2.tar.bz2",
+      "Note": "photorec_win과 testdisk_win만 씁니다. 함께 오는 Cygwin 1.dll과 libewf(LGPL v3 이상), libiconv(LGPL v2.1), ncurses(MIT), libjpeg(IJG), zlib, GCC 런타임(GPL v3 + 런타임 예외)은 공식 배포본에 든 그대로입니다.",
+      "Files": [
+        {
+          "Path": "photorec_win.exe",
+          "Size": 971816,
+          "Sha256": "d75b9a6ff60f91479085a578aca518abb1cd7405f24506a61afa2f7e222147bf"
+        },
+        {
+          "Path": "testdisk_win.exe",
+          "Size": 765992,
+          "Sha256": "025ea8936765169966fe497b8c46bd5ad16b98b189ee90d6854f063200c95f0c"
+        },
+        {
+          "Path": "cygwin1.dll",
+          "Size": 3693153,
+          "Sha256": "52062be7ef8f14445a81a5dff3b3ac3c7b74466159fffd542b22a83af8ac6b86"
+        },
+        {
+          "Path": "cygewf-2.dll",
+          "Size": 5457751,
+          "Sha256": "e904b5a3f55572fec2d08d222a6c1a54dd768bbb72e666f8eebffa0c68c19214"
+        },
+        {
+          "Path": "cygz.dll",
+          "Size": 306623,
+          "Sha256": "78d499f1d956edf00dd988c95f7f76174425c0fb47e3ddb56ba6af447f18f4f1"
+        },
+        {
+          "Path": "cygjpeg-8.dll",
+          "Size": 1994733,
+          "Sha256": "49c02ebeeb3d02ae5ef7760aba80b07f070e27100b7ac48fd5cd3fc77323df04"
+        },
+        {
+          "Path": "cygncursesw-10.dll",
+          "Size": 3785114,
+          "Sha256": "b2f0f7b56356244a4530934d95de622c58772b66bd356963ab345741a21d41a9"
+        },
+        {
+          "Path": "cyggcc_s-seh-1.dll",
+          "Size": 491530,
+          "Sha256": "38425ee608500b6808bcfe4569ea7f6387a436e8b779979c9c3c045201b87260"
+        },
+        {
+          "Path": "cygiconv-2.dll",
+          "Size": 1380305,
+          "Sha256": "b5674bb002302ab874521499ca07edc30ace5a6beded599591743a2d9656a9cf"
+        },
+        {
+          "Path": "63/cygwin",
+          "Size": 1518,
+          "Sha256": "1a9b75481dba09d8f73b9b13f39d52db026bfc7ae8eb4de1d250388756445dbc"
+        },
+        {
+          "Path": "COPYING.txt",
+          "Size": 18326,
+          "Sha256": "9f2e250993c6206fac643824e05e5a0d7d3e0895d9e09a5ce4b12bc2610afc11"
+        },
+        {
+          "Path": "AUTHORS.txt",
+          "Size": 220,
+          "Sha256": "24f8f773d2f79b50b15acb86c2960a63eb87236bb9498358540289a116688c90"
+        },
+        {
+          "Path": "VERSION.txt",
+          "Size": 37,
+          "Sha256": "81bdb4615fad4dd3953406c3505ed2bea8cd550274bd16cbe9576f45a786a385"
+        }
+      ]
+    },
+    {
+      "Id": "ffmpeg",
+      "Name": "FFmpeg",
+      "Version": "n9.1-34-g0cad0744d7 (LGPL 빌드, 2026-12-11)",
+      "License": "GNU Lesser General Public License v3",
+      "DownloadUrl": "https://github.com/BtbN/FFmpeg-Builds/releases",
+      "PackageSha256": "8776cb1c1c638e360f14c39a705a6e70c05db42b54d799174d8c0c93f168c195",
+      "SourceUrl": "https://github.com/FFmpeg/FFmpeg/tree/0cad0744d7",
+      "Note": "ffmpeg.exe만 씁니다. GPL 부품(x264, x265)이 없는 LGPL 빌드입니다. 빌드 스크립트는 https://github.com/BtbN/FFmpeg-Builds 에 있습니다. 받은 압축 파일은 날마다 바뀌는 latest 주소의 것이라 같은 해시의 공식 기록을 찾지 못했습니다. 여기 적은 해시는 받은 파일에서 직접 잰 값입니다.",
+      "Files": [
+        {
+          "Path": "ffmpeg.exe",
+          "Size": 138398208,
+          "Sha256": "66c3d4ab35faf4a3ede88b2f04d0909c5a56c6bce95a46547e1a93427472f11b"
+        },
+        {
+          "Path": "LICENSE.txt",
+          "Size": 7651,
+          "Sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+        }
+      ]
+    }
+  ]
+}
