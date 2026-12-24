@@ -124,10 +124,14 @@ public sealed class ImageForge : IDisposable
     /// <summary>Windows처럼 지운다. 내용은 그대로 두고 이름 칸에 지운 표시를 하고 자리를 비운다.</summary>
     public void Delete(string path)
     {
-        var f = _files[path]; _files.Remove(path);
+        var f = _files[path]; _files.Remove(path); _gone[path] = f;
         for (int i = f.First; i < f.First + f.Count; i++) if (_fs == ForgeFs.Fat32) f.Dir.Entries[i][0] = 0xE5; else f.Dir.Entries[i][0] &= 0x7F;
         foreach (uint c in f.Clusters) { _used[c] = false; if (_fs == ForgeFs.Fat32) _fat[c] = 0; }
     }
+
+    readonly Dictionary<string, Item> _gone = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>지운 파일이 있던 자리의 앞부분을 다른 내용으로 덮는다. 새 파일이 그 자리를 다시 쓴 상황이다. 새 파일의 이름은 남기지 않는다.</summary>
+    public void Overwrite(string deleted, ReadOnlySpan<byte> data) => Put(_gone[deleted].Clusters.Take((data.Length + _cluster - 1) / _cluster).ToList(), data);
 
     void Entry(Dir d, string name, byte attr, List<uint> c, long size, bool contiguous)
     {

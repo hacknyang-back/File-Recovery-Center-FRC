@@ -9,9 +9,10 @@ namespace HackNyang.Frc.Jobs;
 public sealed record Extracted(long Size, string Sha256, bool AllZero, bool Complete);
 
 /// <summary>후보의 바이트를 꺼낸다. 자리 정보가 완전하면 원본에서 바로 읽고, 아니면(작은 NTFS 파일, 압축 파일) icat에 맡긴다.</summary>
-public sealed class Extractor(EngineCatalog engines, SourceReader source, Workspace ws)
+public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Workspace ws)
 {
-    public SourceReader Source => source;
+    public Extractor(EngineCatalog engines, SourceReader source, Workspace ws) : this(engines, () => source, ws) { }
+    public SourceReader Source => open();
 
     public static bool CanReadDirect(Candidate c, IReadOnlyList<Extent> ex) => c.Size > 0 && ex.Sum(x => x.Length) >= c.Size;
 
@@ -29,7 +30,7 @@ public sealed class Extractor(EngineCatalog engines, SourceReader source, Worksp
         var ex = ws.Store.Extents(c.Id);
         if (CanReadDirect(c, ex))
         {
-            using var s = new ExtentStream(source, ex, c.Size);
+            using var s = new ExtentStream(Source, ex, c.Size);
             return await PumpAsync((b, ct) => ValueTask.FromResult(s.Read(b.Span)), c.Size, target, progress, cancel).ConfigureAwait(false);
         }
         if (c.Engine != Engine.Tsk || c.Inode is null || (c.Marks & (Mark.NameReused | Mark.StartReused)) != 0) return new Extracted(0, "", false, false);
@@ -43,7 +44,7 @@ public sealed class Extractor(EngineCatalog engines, SourceReader source, Worksp
         {
             Extracted? got = null;
             // -r: 지운 파일을 되살리는 방식으로 읽기
-            var spec = new EngineSpec(engines.Icat, ["-r", "-i", "raw", "-o", (c.FsOffset / 512).ToString(CultureInfo.InvariantCulture), source.Path, c.Inode!], dir)
+            var spec = new EngineSpec(engines.Icat, ["-r", "-i", "raw", "-o", (c.FsOffset / 512).ToString(CultureInfo.InvariantCulture), Source.Path, c.Inode!], dir)
             { TimeLimit = TimeSpan.FromHours(6), StallLimit = TimeSpan.FromMinutes(5), MemoryLimit = 1L << 30 };
             var r = await EngineProcess.RunAsync(spec, async (s, ct) => got = await PumpAsync(s.ReadAsync, c.Size, target, progress, ct).ConfigureAwait(false), cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();

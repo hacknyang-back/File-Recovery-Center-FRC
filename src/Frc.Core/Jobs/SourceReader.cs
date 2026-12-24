@@ -57,6 +57,15 @@ public sealed class SourceReader : IDisposable
         return new SourceReader(path, h, length, Math.Max(512, sector), true);
     }
 
+    /// <summary>디스크 전체를 읽기 전용으로 연다. 관리자 권한으로 도는 읽기 도구만 부른다.</summary>
+    public static SourceReader OpenDisk(int number, long length, int sector)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(number); string path = $@"\\.\PhysicalDrive{number}";
+        var h = Win32.CreateFileW(path, Win32.GENERIC_READ, Win32.SHARE_READ | Win32.SHARE_WRITE, IntPtr.Zero, Win32.OPEN_EXISTING, 0, IntPtr.Zero);
+        if (h.IsInvalid) { var e = Win32.Last("장치를 읽을 수 없습니다"); h.Dispose(); throw e; }
+        return new SourceReader(path, h, length, Math.Max(512, sector), true);
+    }
+
     /// <summary>원본의 [offset, offset+buffer) 부분을 읽는다. 끝을 넘으면 읽은 만큼만 돌려준다. 장치는 섹터 단위로 맞춰 읽는다.</summary>
     public int Read(long offset, Span<byte> buffer)
     {

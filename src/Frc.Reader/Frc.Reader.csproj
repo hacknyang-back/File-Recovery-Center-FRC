@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>HackNyang.Frc.Reader</RootNamespace>
+    <AssemblyName>frc-reader</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyTitle>복구냥 장치 읽기 도구</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Frc.Core\Frc.Core.csproj" /></ItemGroup>
+</Project>
