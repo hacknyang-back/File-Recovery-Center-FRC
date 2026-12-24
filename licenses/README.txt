@@ -3,7 +3,7 @@
 
 복구냥은 아래 프로그램들을 자기 안에 묶지 않고 따로 실행합니다. 모두 공식 배포본에 든 파일을 고치지 않고 그대로 넣었고,
 파일 하나하나의 SHA-256이 src/Frc.Core/Engines/engines.json 과 같을 때만 실행합니다.
-복구냥 자체의 라이선스는 이 목록에 들어 있지 않습니다.
+복구냥 자체의 코드는 MIT 라이선스입니다. 저장소의 LICENSE, 설치한 폴더에서는 licenses/Bokgunyang-MIT.txt 에 있습니다.
 
 1. The Sleuth Kit 4.15.0 (빠른 검색)          engines/sleuthkit
    IBM Public License 1.0, Common Public License 1.0   -> engines/sleuthkit/IBM-LICENSE.txt, cpl1.0.txt

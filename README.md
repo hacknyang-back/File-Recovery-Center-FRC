@@ -9,6 +9,7 @@
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">
     <img src="https://img.shields.io/badge/engine-PhotoRec_7.2-1F9E8F" alt="PhotoRec 7.2">
+    <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT 라이선스">
   </p>
   <p><a href="#설치하기-전에">설치하기 전에</a> · <a href="#무엇을-하나요">무엇을 하나요</a> · <a href="#시험-결과">시험 결과</a> · <a href="#어떻게-만들었나요">어떻게 만들었나요</a> · <a href="#직접-빌드하기">직접 빌드하기</a> · <a href="#문서">문서</a></p>
 </div>
@@ -23,7 +24,7 @@
 > USB나 SD카드에서 지운 파일을 찾는다면 그대로 설치해도 됩니다. 그 USB에는 더 이상 아무것도 저장하지 마세요.
 
 > [!IMPORTANT]
-> **v0.1.0은 실제 USB와 디스크에서 확인하지 못했습니다.** 시험은 모두 디스크를 통째로 복사한 이미지 파일로만 했습니다. 하나뿐인 중요한 자료라면 전문 복구 업체에 먼저 물어보세요. 확인하지 못한 것은 [여기](docs/TO_VERIFY.md)에 모두 적었습니다.
+> **v0.1.0은 실제 USB, SD카드, 하드디스크와 Windows 10에서 확인하지 못했습니다.** 시험은 Windows 11 PC 한 대에서, 디스크를 통째로 복사한 이미지 파일로만 했습니다. 하나뿐인 중요한 자료라면 전문 복구 업체에 먼저 물어보세요. 확인하지 못한 것은 [여기](docs/TO_VERIFY.md)에 모두 적었습니다.
 
 - SSD에서 지운 파일은 되살리기 어렵습니다. Windows가 지운 자리를 바로 비우라고 SSD에 알려 주기 때문입니다(TRIM).
 - 덮어써진 내용은 어떤 프로그램도 되돌릴 수 없습니다.
@@ -149,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 ## 라이선스
 
-복구냥 자체의 라이선스는 아직 정하지 않았습니다. 정할 때까지는 코드를 읽고 배우는 데에만 써 주세요.
+복구냥의 코드는 [MIT 라이선스](LICENSE)입니다. 저작권 표시를 남기면 누구나 쓰고, 고치고, 나눌 수 있습니다.
 함께 든 엔진과 부품은 저마다의 라이선스를 따르고, 전문은 [licenses](licenses/README.txt)에 있습니다.
 
 <div align="center">

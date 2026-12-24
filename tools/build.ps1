@@ -22,6 +22,7 @@ if (-not $SkipPublish) {
         $to = Join-Path $app "engines\$rel"; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Copy-Item $from $to
     } }
     Copy-Item (Join-Path $root 'licenses') (Join-Path $app 'licenses') -Recurse
+    Copy-Item (Join-Path $root 'LICENSE') (Join-Path $app 'licenses\Bokgunyang-MIT.txt')
 }
 
 # 설치와 제거 프로그램은 Windows에 이미 있는 .NET Framework 4.8로 돈다. 그래서 설치 파일이 .NET을 풀기 전에도 열린다.
