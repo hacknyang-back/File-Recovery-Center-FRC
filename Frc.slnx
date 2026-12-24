@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/Frc.App/Frc.App.csproj" />
+  <Project Path="src/Frc.Core/Frc.Core.csproj" />
+  <Project Path="src/Frc.Reader/Frc.Reader.csproj" />
+  <Project Path="tests/Frc.FakeEngine/Frc.FakeEngine.csproj" />
+  <Project Path="tests/Frc.Tests/Frc.Tests.csproj" />
+  <Project Path="tools/Frc.Lab/Frc.Lab.csproj" />
+</Solution>

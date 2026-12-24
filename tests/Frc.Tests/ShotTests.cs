@@ -40,4 +40,18 @@ public class ShotTests
             await Ui0.Click(s, "Learn"); await Ui0.Click(s, "Lesson_ssd"); await Snap("learn-ssd"); await Ui0.Click(s, "Lesson_practice"); await Ui0.Click(s, "StartPractice"); await Ui0.Until(() => s.Current is ResultPage { Rows.Count: 5 } && s.Host.Job!.CheckingLeft == 0, "결과"); ((ResultPage)s.Current).Table.SelectedIndex = 0; await Task.Delay(1500); await Snap("result"); await s.ReleaseJob(); s.Close();
         }
     });
+
+    sealed class IconFactAttribute : FactAttribute { public IconFactAttribute() { if (Environment.GetEnvironmentVariable("FRC_ICON") is null) Skip = "FRC_ICON이 없음"; } }
+
+    /// <summary>고양이 그림에서 프로그램 아이콘(app.ico)을 만든다.</summary>
+    [IconFact]
+    public Task 아이콘을_만든다() => Ui0.Run(() =>
+    {
+        int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]; var png = sizes.Select(n =>
+        {
+            var v = new System.Windows.Media.DrawingVisual(); using (var c = v.RenderOpen()) c.DrawImage(Mascot.Image, new System.Windows.Rect(0, 0, n, n)); var b = new System.Windows.Media.Imaging.RenderTargetBitmap(n, n, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(v); var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); using var m = new MemoryStream(); e.Save(m); return m.ToArray();
+        }).ToArray();
+        using var w = new BinaryWriter(File.Create(Environment.GetEnvironmentVariable("FRC_ICON")!)); w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length); int at = 6 + 16 * sizes.Length;
+        for (int i = 0; i < sizes.Length; i++) { w.Write((byte)sizes[i]); w.Write((byte)sizes[i]); w.Write((short)0); w.Write((short)1); w.Write((short)32); w.Write(png[i].Length); w.Write(at); at += png[i].Length; } foreach (var b in png) w.Write(b); return Task.CompletedTask;
+    });
 }
