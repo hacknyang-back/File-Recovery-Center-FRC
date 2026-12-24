@@ -1,0 +1,92 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Border CornerRadius="8" BorderThickness="2" BorderBrush="{DynamicResource Text}" Margin="-3" SnapsToDevicePixels="True"/></ControlTemplate></Setter.Value></Setter></Style>
+
+  <Style x:Key="Btn" TargetType="Button">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource Panel}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Padding" Value="16,8"/><Setter Property="MinHeight" Value="38"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" TextBlock.Foreground="{TemplateBinding Foreground}"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.75"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style x:Key="DangerBtn" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Foreground" Value="{DynamicResource Danger}"/><Setter Property="BorderBrush" Value="{DynamicResource Danger}"/></Style>
+  <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/><Setter Property="Padding" Value="8,4"/><Setter Property="MinHeight" Value="30"/></Style>
+  <Style x:Key="CardButton" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Padding" Value="20,18"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="VerticalContentAlignment" Value="Top"/>
+    <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></Style.Triggers></Style>
+
+  <Style x:Key="CardRadio" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Border x:Name="b" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="2" CornerRadius="8" Padding="16,14">
+        <DockPanel>
+          <Grid DockPanel.Dock="Left" Width="20" Height="20" Margin="0,1,12,0" VerticalAlignment="Top"><Ellipse Stroke="{DynamicResource Sub}" StrokeThickness="2" x:Name="ring"/><Ellipse Fill="{DynamicResource Accent}" Margin="5" x:Name="dot" Visibility="Hidden"/></Grid>
+          <ContentPresenter/>
+        </DockPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="ring" Property="Stroke" Value="{DynamicResource Accent}"/><Setter TargetName="dot" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.6"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="Chip" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,0,8,0"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="b" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="12,5"><ContentPresenter VerticalAlignment="Center"/></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="Background" Value="{DynamicResource Soft}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.5"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="Rows" TargetType="ListViewItem">
+    <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewItem">
+      <Border x:Name="b" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" CornerRadius="4" Padding="0,3" SnapsToDevicePixels="True"><GridViewRowPresenter VerticalAlignment="Center"/></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Soft}"/></Trigger><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Tiles" TargetType="ListBoxItem">
+    <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="b" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="2" CornerRadius="8" Margin="4" Padding="6"><ContentPresenter/></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger><Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="Background" Value="{DynamicResource Soft}"/></Trigger><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Text}"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- 결과 목록의 칸 -->
+  <DataTemplate x:Key="CellTick"><CheckBox IsChecked="{Binding Selected}" Focusable="False" HorizontalAlignment="Center" MinWidth="0" Padding="0" AutomationProperties.Name="선택"/></DataTemplate>
+  <DataTemplate x:Key="CellName"><TextBlock Text="{Binding Name}" FontStyle="{Binding Slant}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate>
+  <DataTemplate x:Key="CellState"><StackPanel Orientation="Horizontal"><Path Data="{Binding Shape}" Fill="{Binding Ink}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Label}" Foreground="{Binding Ink}" FontWeight="SemiBold"/></StackPanel></DataTemplate>
+  <DataTemplate x:Key="CellSize"><TextBlock Text="{Binding SizeText}"/></DataTemplate>
+  <DataTemplate x:Key="CellWhen"><TextBlock Text="{Binding When}"/></DataTemplate>
+  <DataTemplate x:Key="CellFolder"><TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}"/></DataTemplate>
+  <DataTemplate x:Key="CellFound"><TextBlock Text="{Binding Found}"/></DataTemplate>
+  <DataTemplate x:Key="CellStart"><TextBlock Text="{Binding Start}" FontFamily="Consolas"/></DataTemplate>
+  <DataTemplate x:Key="CellExtra"><TextBlock Text="{Binding Extra}" Foreground="{DynamicResource Sub}"/></DataTemplate>
+  <DataTemplate x:Key="TileCell">
+    <DockPanel Width="156">
+      <TextBlock DockPanel.Dock="Bottom" Text="{Binding Name}" FontStyle="{Binding Slant}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" Margin="0,2,0,0"/>
+      <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+        <Path DockPanel.Dock="Left" Data="{Binding Shape}" Fill="{Binding Ink}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" Foreground="{DynamicResource Sub}" FontSize="12" VerticalAlignment="Center"/>
+        <TextBlock Text="{Binding Label}" Foreground="{Binding Ink}" FontWeight="SemiBold" FontSize="13"/>
+      </DockPanel>
+      <Grid Background="{DynamicResource Bg}">
+        <TextBlock Text="{Binding KindText}" Foreground="{DynamicResource Sub}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Image Source="{Binding Thumb}" Stretch="Uniform"/>
+        <CheckBox IsChecked="{Binding Selected}" Focusable="False" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4" MinWidth="0" Padding="0" AutomationProperties.Name="선택"/>
+        <TextBlock Text="{Binding Extra}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4" Background="{DynamicResource Panel}"/>
+      </Grid>
+    </DockPanel>
+  </DataTemplate>
+  <HierarchicalDataTemplate x:Key="NodeRow" ItemsSource="{Binding Children}"><TextBlock Text="{Binding Label}" FontSize="14" Margin="0,1"/></HierarchicalDataTemplate>
+  <Style x:Key="NodeItem" TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}"><Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/><Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/></Style>
+</ResourceDictionary>

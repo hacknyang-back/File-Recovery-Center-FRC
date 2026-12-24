@@ -15,6 +15,9 @@ public static class JobReport
     /// <summary>글자 방향을 뒤집는 글자와 제어 글자를 눈에 보이는 네모로 바꾼다.</summary>
     public static string SafeText(string s) => string.Concat(s.Select(c => char.IsControl(c) || c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069' or '\u200E' or '\u200F' or '\u061C' ? '□' : c));
 
+    /// <summary>글 미리보기처럼 줄바꿈은 남겨야 할 때 쓴다.</summary>
+    public static string SafeLines(string s) => string.Join("\n", s.ReplaceLineEndings("\n").Split('\n').Select(l => SafeText(l.Replace("\t", "    "))));
+
     public static (string Html, string Csv) Write(SafeRoot root, JobPlan plan, JobStore store, SaveResult r, DateTime now, bool expert)
     {
         string stamp = now.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture); string html = Html(plan, store, r, now, expert), csv = Csv(r);

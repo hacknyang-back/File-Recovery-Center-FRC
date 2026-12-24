@@ -22,6 +22,9 @@ public sealed class RecoveryJob : IAsyncDisposable
     public EngineCatalog Engines { get; }
     public Workspace Ws { get; }
     public JobStore Store => Ws.Store;
+    /// <summary>화면이 보이는 줄을 읽는 연결과, 거르기처럼 오래 걸리는 질의에 쓰는 연결. 서로 기다리지 않는다.</summary>
+    public JobStore View { get; }
+    public JobStore Queries { get; }
     public JobPlan Plan { get; }
     public Extractor Extractor { get; }
     public Checker Checker { get; }
@@ -54,14 +57,14 @@ public sealed class RecoveryJob : IAsyncDisposable
             catch (IOException) { throw new IOException("이 작업은 다른 복구냥 창에서 열려 있습니다."); }
             if (plan is not null) { Ws.Store.Set("plan", plan.ToJson()); Ws.Store.Set("created", DateTime.UtcNow.ToString("O")); SetStatus(JobStatus.Stopped); }
             Plan = plan ?? JobPlan.FromJson(Ws.Store.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
-            Extractor = new Extractor(engines, () => _source ?? throw new IOException("원본이 연결돼 있지 않습니다."), Ws); Checker = new Checker(engines, Extractor, Ws); Thumbs = new Thumbs(this);
+            Extractor = new Extractor(engines, () => _source ?? throw new IOException("원본이 연결돼 있지 않습니다."), Ws); Checker = new Checker(engines, Extractor, Ws); Thumbs = new Thumbs(this); View = Store.OpenView(); try { Queries = Store.OpenView(); } catch { View.Dispose(); throw; }
         }
         catch { _lock?.Dispose(); Ws.Dispose(); throw; }
     }
 
     public static RecoveryJob Create(EngineCatalog engines, IDiskLocator locator, IDeviceCatalog devices, string folder, JobPlan plan)
     {
-        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any()) throw new IOException("작업 폴더가 비어 있지 않습니다.");
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(f => !(plan.Practice && Path.GetFileName(f) == Learn.Practice.FileName))) throw new IOException("작업 폴더가 비어 있지 않습니다.");
         var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), folder, plan);
         try { if (!job.NeedsCopy) job.OpenSource(devices); job.StartChecking(); return job; } catch { job.DisposeAsync().AsTask().GetAwaiter().GetResult(); throw; }
     }
@@ -180,7 +183,7 @@ public sealed class RecoveryJob : IAsyncDisposable
     {
         _life.Cancel(); StopSearch(); try { await _checking.ConfigureAwait(false); } catch (OperationCanceledException) { }
         await _search.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false); await Thumbs.DisposeAsync().ConfigureAwait(false);
-        _source?.Dispose(); Ws.Dispose(); _lock.Dispose(); _life.Dispose(); _search.Dispose(); _big.Dispose(); _wake.Dispose();
+        View.Dispose(); Queries.Dispose(); _source?.Dispose(); Ws.Dispose(); _lock.Dispose(); _life.Dispose(); _search.Dispose(); _big.Dispose(); _wake.Dispose();
     }
 
     sealed class Direct<T>(Action<T> a) : IProgress<T> { public void Report(T v) => a(v); }

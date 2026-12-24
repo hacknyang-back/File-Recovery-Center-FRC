@@ -63,5 +63,5 @@ public static class PngCheck
         return CheckResult.Pass(Tool, true, Info());
         MediaInfo Info() => new(w, h, taken, camera, 0, "PNG");
     }
-    internal static string Percent(long at, long all) => $"앞에서 {(all == 0 ? 0 : at * 100 / all)}%";
+    internal static string Percent(long at, long all) => $"앞에서 {(all == 0 ? 0 : Math.Min(99, at * 100 / all))}%";
 }

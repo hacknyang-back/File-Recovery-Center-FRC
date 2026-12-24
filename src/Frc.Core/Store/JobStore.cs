@@ -22,6 +22,8 @@ public sealed record Filter
     public string? Camera { get; init; }
     public bool GroupsOnly { get; init; }
     public bool SelectedOnly { get; init; }
+    public bool RootOnly { get; init; }
+    public bool NoDate { get; init; }
 }
 
 public enum Sort { Found, Name, Shown, Size, Modified, Folder, Taken }
@@ -31,6 +33,10 @@ public sealed class JobStore : IDisposable
 {
     readonly Sqlite _db;
     public string FilePath { get; }
+
+    JobStore(string path, Sqlite db) { FilePath = path; _db = db; }
+    /// <summary>읽기만 하는 연결을 하나 더 연다. 큰 질의가 도는 동안에도 화면이 자기 줄을 바로 읽을 수 있다.</summary>
+    public JobStore OpenView() => new(FilePath, new Sqlite(FilePath, readOnly: true));
 
     public JobStore(string path)
     {
@@ -155,6 +161,8 @@ public sealed class JobStore : IDisposable
         if (f.Camera is not null) And("COALESCE(camera,'')=?", f.Camera);
         if (f.GroupsOnly) And("grp>0");
         if (f.SelectedOnly) And("selected=1");
+        if (f.RootOnly) And("name_state<>2 AND folder=''");
+        if (f.NoDate) And("COALESCE(taken,modified) IS NULL");
         return (w.Count == 0 ? "" : " WHERE " + string.Join(" AND ", w), a);
     }
 
@@ -193,6 +201,7 @@ public sealed class JobStore : IDisposable
     public List<(string Folder, long Count)> FolderCounts(Filter f) { var (w, a) = Where(f); return _db.Query($"SELECT folder,COUNT(*) FROM candidate{w}{(w.Length == 0 ? " WHERE" : " AND")} name_state<>2 GROUP BY folder ORDER BY folder", r => (r.Text(0)!, r.Int(1)), [.. a]); }
     public long NamelessCount(Filter f) { var (w, a) = Where(f); return _db.Scalar<long>($"SELECT COUNT(*) FROM candidate{w}{(w.Length == 0 ? " WHERE" : " AND")} name_state=2", [.. a]); }
     public List<(string Day, string Camera, long Count)> TakenCounts(Filter f) { var (w, a) = Where(f); return _db.Query($"SELECT COALESCE(strftime('%Y-%m-%d',taken,'unixepoch','localtime'),''),COALESCE(camera,''),COUNT(*) FROM candidate{w} GROUP BY 1,2 ORDER BY 1 DESC,2", r => (r.Text(0)!, r.Text(1)!, r.Int(2)), [.. a]); }
+    public long CountOf(Filter f) { var (w, a) = Where(f); return _db.Scalar<long>($"SELECT COUNT(*) FROM candidate{w}", [.. a]); }
     public long Count(Engine? e = null) => e is null ? _db.Scalar<long>("SELECT COUNT(*) FROM candidate") : _db.Scalar<long>("SELECT COUNT(*) FROM candidate WHERE engine=?", e);
     public long AllZero() => _db.Scalar<long>("SELECT COUNT(*) FROM candidate WHERE marks&32");
 

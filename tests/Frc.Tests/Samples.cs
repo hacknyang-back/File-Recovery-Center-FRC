@@ -55,6 +55,7 @@ public static class Samples
 
 /// <summary>엔진이 있을 때만 도는 시험. 엔진은 저장소에 없으므로 tools/get-engines.ps1로 받아 engines 폴더에 둔다.</summary>
 public sealed class EngineFactAttribute : FactAttribute { public EngineFactAttribute() { if (Lab.EngineRoot is null) Skip = "engines 폴더가 없습니다."; } }
+public sealed class EngineTheoryAttribute : TheoryAttribute { public EngineTheoryAttribute() { if (!Directory.Exists(Lab.Engines.Root)) Skip = "엔진이 없음"; } }
 
 /// <summary>실제 파일시스템으로 만든 큰 이미지 묶음(FRC_IMAGES)이 있을 때만 도는 시험.</summary>
 public sealed class ImageFactAttribute : FactAttribute { public ImageFactAttribute() { if (Lab.EngineRoot is null || Lab.Images is null) Skip = "FRC_IMAGES 폴더가 없습니다."; } }

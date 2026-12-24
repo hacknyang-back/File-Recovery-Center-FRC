@@ -23,7 +23,7 @@ public static class WorkPlaces
 
     static WorkPlace Judge(WriteGuard guard, string root, string path, long need, bool large, bool inner, Health h, long free)
     {
-        var v = guard.Check(path, 0, large); string why = v.Ok ? free < need ? $"남은 공간이 부족합니다(필요 {Text.Size(need)}, 남은 {Text.Size(free)})." : "원본과 다른 디스크입니다." : v.Message;
+        var v = guard.Check(path, 0, large); string why = v.Ok ? free < need ? $"남은 공간이 부족합니다(필요 {Text.Size(need)}, 남은 {Text.Size(free)})." : v.Message : v.Message;
         return new WorkPlace(root, path, v.Ok && free >= need, why, free, v.Place.FileSystem, inner, h);
     }
 

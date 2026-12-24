@@ -1,0 +1,90 @@
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Input;
+using HackNyang.Frc.App;
+using HackNyang.Frc.App.Pages;
+using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Learn;
+using HackNyang.Frc.Safety;
+using HackNyang.Frc.Store;
+
+namespace HackNyang.Frc.Tests;
+
+[Collection("ui")]
+public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
+{
+    [Fact]
+    public Task 상황과_장치와_방식을_고르면_막을_것은_막고_알맞은_방식을_권한다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp(); var s = Ui0.Open(t, Fakes.Several); await Ui0.Idle(); Assert.IsType<HomePage>(s.Current); Assert.Contains("새 파일을 저장하지 마세요", Ui0.Words(s)); await Ui0.Click(s, "SituationFormatted"); Assert.IsType<DevicePage>(s.Current);
+        var radios = Ui0.All<RadioButton>(s).ToList(); var card = radios.First(r => AutomationPeerName(r).Contains("SanDisk")); Assert.True(card.IsEnabled); Assert.False(Ui0.Find(s, "Next")!.IsEnabled);
+        foreach (var e in Ui0.All<Expander>(s)) e.IsExpanded = true; await Ui0.Idle(); var system = Ui0.All<RadioButton>(s).First(r => AutomationPeerName(r).Contains("시험 SSD")); Assert.False(system.IsEnabled); // Windows 디스크는 고를 수 없다
+        card.IsChecked = true; await Ui0.Click(s, "Next"); Assert.IsType<MethodPage>(s.Current); Assert.Equal(Method.Preserve, s.Host.Method); Assert.Contains("원본과 다른 디스크", Ui0.Words(s));
+    });
+    static string AutomationPeerName(UIElement e) => UIElementAutomationPeer.CreatePeerForElement(e).GetName();
+
+    [Fact]
+    public Task SSD와_고장_의심_장치는_먼저_묻고_고장이면_검색으로_가지_않는다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp(); var s = Ui0.Open(t, [Fakes.Card(Health.Warning), Fakes.UsbSsd()]); await Ui0.Click(s, "SituationDeleted"); Ui0.All<RadioButton>(s).First(r => AutomationPeerName(r).Contains("T7")).IsChecked = true; await Ui0.Click(s, "Next"); Assert.True(s.DialogOpen); Assert.Contains("TRIM", Ui0.Words(s)); await Ui0.Click(s, "Dialog1"); Assert.IsType<DevicePage>(s.Current);
+        Ui0.All<RadioButton>(s).First(r => AutomationPeerName(r).Contains("SanDisk")).IsChecked = true; await Ui0.Click(s, "Next"); Assert.Contains("고장이 의심", Ui0.Words(s)); await Ui0.Click(s, "Dialog2"); Assert.IsType<HelpPage>(s.Current);
+    });
+
+    [EngineFact]
+    public Task 연습부터_저장과_정리까지_화면으로_이어진다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp(); var s = Ui0.Open(t); await Ui0.Click(s, "Learn"); await Ui0.Click(s, "Lesson_practice"); await Ui0.Click(s, "StartPractice"); await Ui0.Until(() => s.Current is ResultPage, "결과 화면"); var page = (ResultPage)s.Current; var job = s.Host.Job!;
+        await Ui0.Until(() => page.Rows.Count == 5, "지운 파일 다섯"); await Ui0.Until(() => job.CheckingLeft == 0 && job.View.Counts(true) is { Passed: 2, Suspect: 2, Unknown: 1 }, "검사"); await Ui0.Click(s, "SelectAll"); await Ui0.Until(() => Ui0.Words(s).Contains("3개 선택"), "전체 선택은 손상 의심을 뺀다");
+        await Ui0.Click(s, "Suspects"); await Ui0.Until(() => Ui0.Words(s).Contains("5개 선택"), "손상 의심 포함"); await Ui0.Click(s, "Answers"); Assert.Contains("처음 내용과 완전히 같습니다", Ui0.Words(s)); await Ui0.Click(s, "Dialog0"); await Ui0.Click(s, "Recover"); await Ui0.Until(() => s.Current is SavePage && Ui0.Find(s, "StartSave") is not null, "저장 화면"); Assert.Contains("2개는 손상 의심", Ui0.Words(s));
+        var save = (SavePage)s.Current; save.Pick(t["out"]); await Ui0.Click(s, "StartSave"); await Ui0.Until(() => Ui0.Words(s).Contains("저장을 마쳤습니다"), "저장 끝"); Assert.Contains("보장은 아닙니다", Ui0.Words(s)); Assert.Equal(7, Directory.GetFiles(t["out"], "*", SearchOption.AllDirectories).Length); string folder = job.Ws.Path;
+        await Ui0.Click(s, "Finish"); await Ui0.Until(() => s.DialogOpen, "삭제 확인"); await Ui0.Click(s, "Dialog0"); await Ui0.Until(() => s.Current is HomePage, "처음 화면"); Assert.False(Directory.Exists(folder));
+    });
+
+    /// <summary>느린 장치를 흉내 낸다. 한 번 읽을 때마다 잠깐 쉰다.</summary>
+    internal sealed class Slow(IBlockWalk inner, int ms) : IBlockWalk { public long Length => inner.Length; public int Next(byte[] b, List<Extent> bad) { Thread.Sleep(ms); return inner.Next(b, bad); } public void Dispose() => inner.Dispose(); }
+
+    /// <summary>연습 이미지를 "꽂힌 장치"라고 치고 원본 보존 복구 화면을 연다. 진짜 장치는 열지 않는다.</summary>
+    internal static async Task<CopyPage> Copying(Shell s, Temp t, int ms)
+    {
+        string img = t["device.img"]; if (!File.Exists(img)) await Task.Run(() => Practice.Create(img, [Samples.Jpeg(1, 1200, 900), Samples.Jpeg(2, 1200, 900), Samples.Jpeg(3, 1200, 900), Samples.Jpeg(4, 640, 480)])); long size = new FileInfo(img).Length; var h = s.Host; h.Situation = Situation.Deleted; h.ImagePath = null; h.Method = Method.Preserve;
+        h.Disk = Fakes.Card(); h.Volume = h.Disk.Volumes[0] with { Size = size }; var plan = h.Plan(); string folder = JobShelf.NewFolder(t["works"], h.SourceName, DateTime.Now); h.Attach(await Task.Run(() => RecoveryJob.Create(h.Engines, h.Locator, h.Devices, folder, plan))); var page = new CopyPage(s) { Open = _ => Task.FromResult<IBlockWalk>(new Slow(new BlockWalk(SourceReader.OpenImage(img)), ms)) }; s.Go(page); return page;
+    }
+
+    [EngineFact]
+    public Task 원본_보존_복구는_복사하고_찾고_다시_열고_지울_수_있다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp(); var s = Ui0.Open(t, [Fakes.Card()]);
+        await Copying(s, t, 40); string first = s.Host.Job!.Ws.Path; await Ui0.Until(() => s.Host.Job?.CopyProgress is { Done: > 0 }, "복사 시작"); await Ui0.Click(s, "CancelCopy"); await Ui0.Click(s, "Dialog0"); await Ui0.Until(() => Ui0.Words(s).Contains("복사를 취소했습니다"), "취소"); await Ui0.Click(s, "Dialog0"); await Ui0.Until(() => s.Current is HomePage, "처음 화면"); Assert.Empty(Directory.GetFiles(first, "*.img", SearchOption.AllDirectories));
+
+        await Copying(s, t, 0); var job = s.Host.Job!; string folder = job.Ws.Path; await Ui0.Until(() => Ui0.Words(s).Contains("복사를 마쳤습니다"), "복사 끝"); Assert.Equal(Lab.ShaFile(t["device.img"]), job.View.Get("image_sha256")); await Ui0.Click(s, "Dialog0");
+        await Ui0.Until(() => s.Current is ResultPage { Rows.Count: 5 }, "결과"); await Ui0.Until(() => job.CheckingLeft == 0 && job.View.Counts(true) is { Passed: 2, Suspect: 2 }, "검사"); await s.ReleaseJob(); await s.Home();
+
+        await Ui0.Click(s, "Shelf"); await Ui0.Until(() => Buttons(s, "결과 열기").Any(b => b.IsEnabled), "작업 목록"); Invoke(Buttons(s, "결과 열기").First(b => b.IsEnabled)); await Ui0.Until(() => s.Current is ResultPage { Rows.Count: 5 }, "다시 연 결과"); Assert.Equal(folder, s.Host.Job!.Ws.Path); await Ui0.Until(() => Ui0.Words(s).Contains("검사 통과 2"), "저장된 상태");
+        await s.ReleaseJob(); await s.Home(); await Ui0.Click(s, "Shelf"); await Ui0.Until(() => Buttons(s, "작업 삭제").Any(), "작업 목록");
+        for (int left = Buttons(s, "작업 삭제").Count(); left > 0; left--) { Invoke(Buttons(s, "작업 삭제").First()); await Ui0.Until(() => s.DialogOpen, "삭제 확인"); await Ui0.Click(s, "Dialog0"); int want = left - 1; await Ui0.Until(() => !s.DialogOpen && Buttons(s, "작업 삭제").Count() == want && !Ui0.Words(s).Contains("불러오는 중"), "삭제"); }
+        Assert.Contains("보관 중인 작업이 없습니다", Ui0.Words(s)); Assert.False(Directory.Exists(folder)); Assert.False(Directory.Exists(first)); Assert.True(File.Exists(t["device.img"]));
+    });
+    static IEnumerable<Button> Buttons(Shell s, string name) => Ui0.All<Button>(s).Where(b => b.IsVisible && AutomationPeerName(b).EndsWith(name, StringComparison.Ordinal));
+    static void Invoke(Button b) => ((IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(b).GetPattern(PatternInterface.Invoke)).Invoke();
+
+    [Fact]
+    public Task 결과가_100만_개여도_목록과_격자와_낭독기가_멈추지_않는다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp(); string img = t["x.img"]; File.WriteAllBytes(img, new byte[1 << 20]); const int N = 1_000_000; var s = Ui0.Open(t); s.Host.ImagePath = img; var job = await Task.Run(() => RecoveryJob.Create(Lab.Engines, s.Host.Locator, s.Host.Devices, t["w"], JobPlan.ForImage(img, Situation.Deleted, Enum.GetValues<FileKind>())));
+        await Task.Run(() => { for (int b = 0; b < N; b += 50_000) { int from = b; job.Store.Add(Enumerable.Range(from, 50_000).Select(i => (new Candidate { Engine = Engine.Tsk, Name = $"사진_{i:0000000}.xyz", Folder = "DCIM/" + i / 1000, Kind = FileKind.Photo, NameState = NameState.Guessed, Deleted = true, Size = i, State = CheckState.CannotCheck, Start = -1 }, (IReadOnlyList<Extent>)[]))); } job.Store.Set("quick", "x"); }); s.Host.Attach(job);
+        using var watch = new Watch(); var page = new ResultPage(s); s.Go(page); await Ui0.Until(() => page.Rows.Count == N, "목록", 90); double open = watch.Worst(), table, tiles, peers;
+        await Ui0.Click(s, "AsTable"); foreach (int i in new[] { 10, 500_000, N - 1, 0, 250_000 }) { page.Table.SelectedIndex = i; page.Table.ScrollIntoView(page.Rows[i]); await Ui0.Idle(); await Task.Delay(30); } table = watch.Worst(); Assert.Equal("사진_0250000.xyz", ((ResultRow)page.Table.SelectedItem).Name); Assert.True(Ui0.All<ListViewItem>(page.Table).Count() < 100);
+        await Ui0.Click(s, "AsTiles"); watch.Worst(); var panel = Ui0.All<TilePanel>(page.TilesBox).First(); foreach (int i in new[] { 10, 500_000, N - 1, 0, 250_000 }) { page.TilesBox.SelectedIndex = i; panel.Show(i); await Ui0.Idle(); await Task.Delay(30); } tiles = watch.Worst(); Assert.True(Ui0.All<ListBoxItem>(page.TilesBox).Count() < 100); Assert.Contains(Ui0.All<ListBoxItem>(page.TilesBox), i => i.DataContext is ResultRow { Name: "사진_0250000.xyz" });
+        Ui0.Key(page.TilesBox, Key.Right); await Ui0.Idle(); Assert.Equal(250_001, page.TilesBox.SelectedIndex); Ui0.Key(page.TilesBox, Key.Down); await Ui0.Idle(); Assert.Equal(250_001 + panel.Columns, page.TilesBox.SelectedIndex); Ui0.Key(page.TilesBox, Key.Space); await Ui0.Until(() => Ui0.Words(s).Contains("1개 선택"), "Space로 고르기"); watch.Worst();
+        foreach (var l in new UIElement[] { page.TilesBox, page.Table }) _ = UIElementAutomationPeer.CreatePeerForElement(l).GetChildren()?.Count; await Ui0.Idle(); await Task.Delay(30); peers = watch.Worst(); await Ui0.Click(s, "SelectAll"); await Ui0.Until(() => Ui0.Words(s).Contains("1,000,000개 선택"), "전체 선택", 60); double all = watch.Worst(); output.WriteLine($"가장 오래 멈춘 시간(ms): 열기 {open:0}, 목록 {table:0}, 격자 {tiles:0}, 낭독기 {peers:0}, 전체 선택 {all:0}"); Assert.True(new[] { open, table, tiles, peers, all }.Max() < 1500);
+    });
+
+    /// <summary>화면 스레드가 가장 오래 멈춘 시간을 잰다.</summary>
+    sealed class Watch : IDisposable
+    {
+        readonly System.Windows.Threading.DispatcherTimer _t; readonly System.Diagnostics.Stopwatch _c = System.Diagnostics.Stopwatch.StartNew(); double _last, _worst; public Watch() { _t = new(TimeSpan.FromMilliseconds(5), System.Windows.Threading.DispatcherPriority.Input, (_, _) => { double n = _c.Elapsed.TotalMilliseconds; _worst = Math.Max(_worst, n - _last); _last = n; }, System.Windows.Threading.Dispatcher.CurrentDispatcher); _last = _c.Elapsed.TotalMilliseconds; }
+        public double Worst() { double w = _worst; _worst = 0; return w; } public void Dispose() => _t.Stop();
+    }
+}

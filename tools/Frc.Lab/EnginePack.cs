@@ -8,7 +8,7 @@ namespace HackNyang.Frc.Lab;
 static class EnginePack
 {
     static readonly string[] Tsk = ["tsk_loaddb.exe", "icat.exe", "libewf.dll", "libvhdi.dll", "libvmdk.dll", "zlib.dll", "libcrypto-1_1.dll", "msvcp140.dll", "vcruntime140.dll"];
-    static readonly string[] Td = ["photorec_win.exe", "testdisk_win.exe", "cygwin1.dll", "cygewf-2.dll", "cygz.dll", "cygjpeg-8.dll", "cygncursesw-10.dll", "cyggcc_s-seh-1.dll", "cygiconv-2.dll", "63/cygwin", "COPYING.txt", "AUTHORS.txt", "VERSION.txt"];
+    static readonly string[] Td = ["photorec_win.exe", "cygwin1.dll", "cygewf-2.dll", "cygz.dll", "cygjpeg-8.dll", "cygncursesw-10.dll", "cyggcc_s-seh-1.dll", "cygiconv-2.dll", "63/cygwin", "COPYING.txt", "AUTHORS.txt", "VERSION.txt"];
 
     public static int Run(string unpacked, string zips, string outDir, string manifest)
     {
@@ -21,9 +21,9 @@ static class EnginePack
                 Path.Combine(zips, "sleuthkit-4.14.0-win32.zip"), "https://github.com/sleuthkit/sleuthkit/releases/tag/sleuthkit-4.14.0",
                 "tsk_loaddb와 icat만 씁니다. 함께 오는 libewf, libvhdi, libvmdk(LGPL v3 이상), zlib(zlib 라이선스), OpenSSL 1.1(OpenSSL 라이선스), Microsoft Visual C++ 런타임은 공식 배포본에 든 그대로입니다.",
                 outDir, [.. Tsk.Select(f => (Path.Combine(tsk, "bin", f), f)), (Path.Combine(tsk, "licenses", "IBM-LICENSE"), "IBM-LICENSE.txt"), (Path.Combine(tsk, "licenses", "cpl1.0.txt"), "cpl1.0.txt")]),
-            Pack("testdisk", "PhotoRec, TestDisk", "7.2", "GNU General Public License v2 이상", "https://www.cgsecurity.org/testdisk-7.2.win64.zip",
+            Pack("testdisk", "PhotoRec", "7.2", "GNU General Public License v2 이상", "https://www.cgsecurity.org/testdisk-7.2.win64.zip",
                 Path.Combine(zips, "testdisk-7.2.win64.zip"), "https://www.cgsecurity.org/testdisk-7.2.tar.bz2",
-                "photorec_win과 testdisk_win만 씁니다. 함께 오는 Cygwin 1.dll과 libewf(LGPL v3 이상), libiconv(LGPL v2.1), ncurses(MIT), libjpeg(IJG), zlib, GCC 런타임(GPL v3 + 런타임 예외)은 공식 배포본에 든 그대로입니다.",
+                "TestDisk 배포본에서 photorec_win만 씁니다. 함께 오는 Cygwin 1.dll과 libewf(LGPL v3 이상), libiconv(LGPL v2.1), ncurses(MIT), libjpeg(IJG), zlib, GCC 런타임(GPL v3 + 런타임 예외)은 공식 배포본에 든 그대로입니다.",
                 outDir, [.. Td.Select(f => (Path.Combine(td, f), f))]),
             Pack("ffmpeg", "FFmpeg", "n9.1-34-g0cad0744d7 (LGPL 빌드, 2026-12-11)", "GNU Lesser General Public License v3", "https://github.com/BtbN/FFmpeg-Builds/releases",
                 Path.Combine(zips, ffName + ".zip"), "https://github.com/FFmpeg/FFmpeg/tree/0cad0744d7",

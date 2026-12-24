@@ -69,23 +69,18 @@
     },
     {
       "Id": "testdisk",
-      "Name": "PhotoRec, TestDisk",
+      "Name": "PhotoRec",
       "Version": "7.2",
       "License": "GNU General Public License v2 이상",
       "DownloadUrl": "https://www.cgsecurity.org/testdisk-7.2.win64.zip",
       "PackageSha256": "e97e203ce77b6b1a3a37d01beccf069dc6c4632b579ffbb82ae739cdda229f38",
       "SourceUrl": "https://www.cgsecurity.org/testdisk-7.2.tar.bz2",
-      "Note": "photorec_win과 testdisk_win만 씁니다. 함께 오는 Cygwin 1.dll과 libewf(LGPL v3 이상), libiconv(LGPL v2.1), ncurses(MIT), libjpeg(IJG), zlib, GCC 런타임(GPL v3 + 런타임 예외)은 공식 배포본에 든 그대로입니다.",
+      "Note": "TestDisk 배포본에서 photorec_win만 씁니다. 함께 오는 Cygwin 1.dll과 libewf(LGPL v3 이상), libiconv(LGPL v2.1), ncurses(MIT), libjpeg(IJG), zlib, GCC 런타임(GPL v3 + 런타임 예외)은 공식 배포본에 든 그대로입니다.",
       "Files": [
         {
           "Path": "photorec_win.exe",
           "Size": 971816,
           "Sha256": "d75b9a6ff60f91479085a578aca518abb1cd7405f24506a61afa2f7e222147bf"
-        },
-        {
-          "Path": "testdisk_win.exe",
-          "Size": 765992,
-          "Sha256": "025ea8936765169966fe497b8c46bd5ad16b98b189ee90d6854f063200c95f0c"
         },
         {
           "Path": "cygwin1.dll",

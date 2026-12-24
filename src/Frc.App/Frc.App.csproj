@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>HackNyang.Frc.App</RootNamespace>
+    <AssemblyName>Bokgunyang</AssemblyName>
+    <AssemblyTitle>복구냥</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('app.ico')">app.ico</ApplicationIcon>
+    <StartupObject>HackNyang.Frc.App.Program</StartupObject>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup><Using Include="System.IO" /><Using Include="System.Windows" /><Using Include="System.Windows.Controls" /><Using Include="System.Windows.Media" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="..\Frc.Core\Frc.Core.csproj" /></ItemGroup>
+</Project>

@@ -31,7 +31,6 @@ public sealed class EngineCatalog : IDisposable
     public string TskLoadDb => Use("sleuthkit", "tsk_loaddb.exe");
     public string Icat => Use("sleuthkit", "icat.exe");
     public string PhotoRec => Use("testdisk", "photorec_win.exe");
-    public string TestDisk => Use("testdisk", "testdisk_win.exe");
     public string Ffmpeg => Use("ffmpeg", "ffmpeg.exe");
 
     string Use(string id, string exe)

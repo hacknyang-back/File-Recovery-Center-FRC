@@ -58,7 +58,7 @@ public sealed class WriteGuard(IDiskLocator locator, IDeviceCatalog devices, Sou
                     : "원본 장치와 같은 디스크입니다. 여기에 저장하면 되찾을 데이터가 덮어쓰일 수 있습니다.");
             }
         }
-        return new(Deny.None, p, "원본과 다른 디스크입니다.");
+        return new(Deny.None, p, source.BlockKey is null ? "이미지 파일은 읽기만 하고 덮어쓰지 않습니다." : "원본과 다른 디스크입니다.");
     }
 
     public static long? FreeSpace(string path)

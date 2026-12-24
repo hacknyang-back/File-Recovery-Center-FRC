@@ -119,3 +119,15 @@ public class JobTests
         var s = new DiskToy { Ssd = true }; s.Save("사진", 6); s.Delete(1); s.Trim(); Assert.Equal(0, s.Quick()[0].Right); Assert.Empty(s.Deep()); s.Save("a", 40); Assert.False(s.Save("b", 9)); s.Format(); Assert.Empty(s.Names); Assert.Single(s.Deep());
     }
 }
+
+public class PathTests
+{
+    [EngineTheory, InlineData("plain"), InlineData("with space"), InlineData("한글 작업"), InlineData("café"), InlineData("日本語 🐱"), InlineData("휴가 [1] {a,b} (2) 100%")]
+    public async Task 폴더_이름이_무엇이든_두_검색이_돈다(string name)
+    {
+        using var t = new Temp(); Directory.CreateDirectory(t[name]); string img = Path.Combine(t[name], name + ".img"); Practice.Create(img, [Samples.Jpeg(1, 1200, 900), Samples.Jpeg(2, 1200, 900), Samples.Jpeg(3, 1200, 900), Samples.Jpeg(4, 640, 480)]);
+        await using var j = RecoveryJob.Create(Lab.Engines, new DiskLocator(), new DeviceCatalog(), Path.Combine(t[name], "작업 " + name), JobPlan.ForImage(img, Situation.Deleted, Enum.GetValues<FileKind>())); var q = await j.QuickAsync(); Assert.True(q.Found == 5, q.Message); var d = await j.DeepAsync(Enum.GetValues<FileKind>());
+        Assert.True(d.End == Engines.CarveEnd.Completed && d.Found >= 2, d.Message + string.Join("\n", Directory.GetFiles(j.Ws.Path, "photorec.log", SearchOption.AllDirectories).Select(File.ReadAllText)));
+        var c = j.Store.Many(j.Store.Ids(new Filter { Text = "바다" }))[0]; Assert.NotNull(await j.Thumbs.GetAsync(c, 200, 0, 1, default));
+    }
+}

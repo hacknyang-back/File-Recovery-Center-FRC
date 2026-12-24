@@ -17,7 +17,7 @@ public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Wo
     public static bool CanReadDirect(Candidate c, IReadOnlyList<Extent> ex) => c.Size > 0 && ex.Sum(x => x.Length) >= c.Size;
 
     /// <summary>
-    /// 후보를 <paramref name="target"/>에 쓴다. 정밀 검색과 TestDisk 후보는 이미 작업 폴더에 꺼내져 있으므로 거기서 복사한다.
+    /// 후보를 <paramref name="target"/>에 쓴다. 정밀 검색 후보는 이미 작업 폴더에 꺼내져 있으므로 거기서 복사한다.
     /// </summary>
     public async Task<Extracted> CopyAsync(Candidate c, Stream target, IProgress<long>? progress, CancellationToken cancel)
     {

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <UseWPF>true</UseWPF><IsPackable>false</IsPackable><RootNamespace>HackNyang.Frc.Tests</RootNamespace><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+    <UseWPF>true</UseWPF><IsPackable>false</IsPackable><RootNamespace>HackNyang.Frc.Tests</RootNamespace><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);WPF0001</NoWarn></PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -9,6 +9,7 @@
   <ItemGroup><Using Include="Xunit" /><Using Include="System.IO" /></ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Frc.Core\Frc.Core.csproj" />
+    <ProjectReference Include="..\..\src\Frc.App\Frc.App.csproj" />
     <ProjectReference Include="..\Frc.FakeEngine\Frc.FakeEngine.csproj" />
   </ItemGroup>
 </Project>

@@ -225,6 +225,8 @@ public static class EngineProcess
         {
             ["SystemRoot"] = win, ["windir"] = win, ["PATH"] = sys, ["TEMP"] = spec.WorkDir, ["TMP"] = spec.WorkDir, ["HOME"] = spec.WorkDir,
             ["__COMPAT_LAYER"] = "RunAsInvoker",
+            // Cygwin 프로그램은 명령줄에서 * ? [ ] 같은 글자를 스스로 풀어 버리고, 빈칸과 한글이 함께 든 경로는 따옴표까지 경로로 읽는다.
+            ["CYGWIN"] = "noglob",
         };
         foreach (var (k, v) in spec.Env ?? new Dictionary<string, string>()) env[k] = v;
         return string.Concat(env.Select(p => $"{p.Key}={p.Value}\0")) + "\0";

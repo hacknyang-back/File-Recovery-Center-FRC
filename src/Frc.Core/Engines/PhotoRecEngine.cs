@@ -36,11 +36,11 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
 
     public async Task<CarveResult> RunAsync(SourceReader src, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel)
     {
-        string dir = ws.EngineDir("photorec"), recup = Path.Combine(dir, "recup");
+        string dir = ws.EngineDir("photorec");
         var formats = kinds.SelectMany(k => Formats[k]).Distinct().ToList();
         if (formats.Count == 0) throw new ArgumentException("찾을 종류가 없습니다.");
         string command = "partition_none,options,paranoid,keep_corrupted_file,fileopt,everything,disable," + string.Concat(formats.Select(f => f + ",enable,")) + "wholespace,search";
-        var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", recup, "/cmd", src.Path, command], dir) { TimeLimit = TimeSpan.FromDays(3), StallLimit = TimeSpan.FromMinutes(10), MemoryLimit = 3L << 30 };
+        var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", "recup", "/cmd", src.Path, command], dir) { TimeLimit = TimeSpan.FromDays(3), StallLimit = TimeSpan.FromMinutes(10), MemoryLimit = 3L << 30 };
 
         var screen = new Screen(); var live = ws.Store.LiveExtents();
         var book = new Book(dir, ws, live);
