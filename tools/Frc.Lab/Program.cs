@@ -14,6 +14,8 @@ switch (args.FirstOrDefault())
         Console.WriteLine($"{res.End} 0x{res.ExitCode:X8} {res.Took.TotalSeconds:0.00}s 읽음 {res.ReadBytes} 씀 {res.WroteBytes}\n--out\n{text[..Math.Min(4000, text.Length)]}\n--err\n{res.StdErr}");
         return 0;
     case "score": return await HackNyang.Frc.Lab.Score.Run(args[1], args[2], args[3], args[4], args[5], args.ElementAtOrDefault(6)); // <engines> <이미지 폴더> <정답 폴더> <작업 폴더> quick|deep [이름]
+    case "good": return await HackNyang.Frc.Lab.CheckLab.Good(args[1], args[2], args[3..].SelectMany(a => a.StartsWith('@') ? File.ReadAllLines(a[1..]) : [a]));
+    case "harm": return await HackNyang.Frc.Lab.CheckLab.Harm(args[1], args[2], args[3], int.Parse(args[4]), args.ElementAtOrDefault(5));
     case "engines": return HackNyang.Frc.Lab.EnginePack.Run(args[1], args[2], args[3], args[4]);
     case "forge": // frc-lab forge <파일> fat32|exfat
         using (var f = new HackNyang.Frc.Learn.ImageForge(args[1], args[2] == "fat32" ? HackNyang.Frc.Learn.ForgeFs.Fat32 : HackNyang.Frc.Learn.ForgeFs.ExFat))

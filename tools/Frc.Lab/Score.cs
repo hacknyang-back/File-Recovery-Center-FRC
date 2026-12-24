@@ -37,7 +37,7 @@ static class Score
     public static async Task<int> Run(string engineRoot, string vhdDir, string answers, string work, string mode, string? only)
     {
         using var engines = new EngineCatalog(engineRoot);
-        Console.WriteLine("| 이미지 | 지운 파일 | 이름으로: 같음 | 틀림 | 못 찾음 | TSK만 | 사슬 후보 | 정밀: 같음 | 정밀 후보 | 합쳐서 같음 | 거짓 통과 | 원본 그대로 | 초 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        Console.WriteLine("| 이미지 | 지운 파일 | 이름으로: 같음 | 틀림 | 못 찾음 | TSK만 | 사슬 후보 | 정밀: 같음 | 정밀 후보 | 합쳐서 같음 | 맞는 것: 통과 | 의심 | 모름 | 틀린 것: 거짓 통과 | 의심 | 모름 | 원본 그대로 | 초 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         int bad = 0;
         foreach (string img in Directory.GetFiles(vhdDir).Where(f => Path.GetExtension(f) is ".vhd" or ".img" && (only is null || f.Contains(only))).Order())
         {
@@ -62,11 +62,19 @@ static class Score
                     if (named.Any(g => g.C.Engine == Engine.Tsk && g.Sha == a.Sha256)) tsk++;
                     if (d) deep++; if (ok || d) both++;
                 }
+                var state = new int[2, 3];
+                if (mode.Contains("check"))
+                {
+                    var checker = new HackNyang.Frc.Check.Checker(engines, ext, ws);
+                    foreach (var g in got.Where(g => g.C.Deleted)) { var fresh = ws.Store.Find(g.C.Id)!; await checker.CheckAsync(fresh, true, null, default); }
+                    var truthKeys = truth.Select(t => Key(t.Rel, t.Size)).ToHashSet();
+                    foreach (var g in got.Where(g => g.C.Deleted)) { var c = ws.Store.Find(g.C.Id)!; bool right = good.Contains(g.Sha); if (right || c.Engine == Engine.PhotoRec || truthKeys.Contains(Key(c.Name, c.Size))) state[right ? 0 : 1, (int)c.Shown]++; if (right && c.Shown == Shown.Suspect && (c.Marks & Mark.OverlapsLive) == 0) Console.WriteLine($"  맞는데 의심: {c.Engine} {c.Name} {c.Reason} {c.RawMessage}"); }
+                }
                 // 정답에 있는 이름인데 내용이 다르거나, 정밀 결과인데 어떤 정답과도 같지 않은 것에 "검사 통과"가 붙으면 거짓 통과다.
                 var keys = truth.Select(t => Key(t.Rel, t.Size)).ToHashSet();
                 var liars = got.Where(g => { var c = ws.Store.Find(g.C.Id)!; return c.Deleted && c.Shown == Shown.Passed && !good.Contains(g.Sha) && (c.Engine == Engine.PhotoRec || keys.Contains(Key(c.Name, c.Size))); }).ToList();
                 bad += liars.Count; string after = HashFile(img);
-                Console.WriteLine($"| {name} | {truth.Count} | {same} | {wrong} | {miss} | {tsk} | {q.SecondCandidates} | {(carve is null ? "-" : deep)} | {got.Count(g => g.C.Engine == Engine.PhotoRec)} | {both} | {liars.Count} | {(before == after ? "예" : "아니오!")} | {clock.Elapsed.TotalSeconds:0.0} |");
+                Console.WriteLine($"| {name} | {truth.Count} | {same} | {wrong} | {miss} | {tsk} | {q.SecondCandidates} | {(carve is null ? "-" : deep)} | {got.Count(g => g.C.Engine == Engine.PhotoRec)} | {both} | {state[0, 0]} | {state[0, 1]} | {state[0, 2]} | {liars.Count} | {state[1, 1]} | {state[1, 2]} | {(before == after ? "예" : "아니오!")} | {clock.Elapsed.TotalSeconds:0.0} |");
                 foreach (var l in liars) Console.WriteLine($"  거짓 통과: {l.C.Engine} {l.C.Folder}/{l.C.Name} {l.C.Size} {l.Sha[..12]}");
                 if (carve is { End: not CarveEnd.Completed }) Console.WriteLine("  " + carve.Message);
             }
