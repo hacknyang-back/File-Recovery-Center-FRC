@@ -138,6 +138,47 @@ static class Usb
         return $"{now.FileSystem} {now.Label}";
     }
 
+    /// <summary>
+    /// 오래 읽은 뒤 쉬는 시간. 2026-12-25에 8GB USB가 11분쯤 쉬지 않고 읽는 동안 사라졌다. FRC_USB_REST에 초를 적는다.
+    /// </summary>
+    public static void Rest(double part = 1) => Thread.Sleep(TimeSpan.FromSeconds(part * int.Parse(Env("FRC_USB_REST") ?? "0")));
+
+    /// <summary>4GB가 넘는 영상 하나. 멀쩡한 영상 뒤에 "건너뛰어도 되는" 큰 상자를 붙이므로 열리는 파일이고, 안은 압축되지 않는 자료다.</summary>
+    public static (string Folder, List<Made> Files) FillBig(string round, long size)
+    {
+        var (_, v) = Require();
+        string top = v.Letter + "시험 " + round, name = "긴 영상.mp4";
+        byte[] head = File.ReadAllBytes(Directory.GetFiles(Env("FRC_USB_FILES")!, "*.mp4", SearchOption.AllDirectories).Order().First()), box = new byte[16];
+        BinaryPrimitives.WriteInt32BigEndian(box, 1); // 1이면 진짜 크기는 뒤의 8바이트에 있다
+        "free"u8.CopyTo(box.AsSpan(4));
+        BinaryPrimitives.WriteInt64BigEndian(box.AsSpan(8), size - head.Length);
+        Directory.CreateDirectory(top);
+        using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using (var o = new FileStream(Path.Combine(top, name), FileMode.CreateNew, FileAccess.Write))
+        {
+            void Put(ReadOnlySpan<byte> b)
+            {
+                h.AppendData(b);
+                o.Write(b);
+            }
+
+            Put(head);
+            Put(box);
+            byte[] b = new byte[4 << 20];
+            while (o.Position < size)
+            {
+                RandomNumberGenerator.Fill(b);
+                Put(b.AsSpan(0, (int)Math.Min(b.Length, size - o.Position)));
+            }
+
+            o.Flush(true);
+        }
+
+        var made = new List<Made> { new(round, name, size, Convert.ToHexStringLower(h.GetHashAndReset())) };
+        File.WriteAllText(MadeFile, JsonSerializer.Serialize(All().Concat(made).ToList()));
+        return (top, made);
+    }
+
     public static string HashVolume()
     {
         var (d, v) = Require();
@@ -146,7 +187,13 @@ static class Usb
         byte[] b = new byte[4 << 20];
         long at = 0;
         for (int n; (n = r.Read(at, b)) > 0; at += n)
+        {
             h.AppendData(b, 0, n);
+            if (at / (1L << 30) != (at + n) / (1L << 30))
+                Rest(0.2);
+        }
+
+        Rest();
         return $"{Convert.ToHexStringLower(h.GetHashAndReset())} ({at}바이트 읽음, 볼륨 {v.Size})";
     }
 }
@@ -266,6 +313,8 @@ public class RealUsbTests(ITestOutputHelper output)
         while (s.DialogOpen)
         {
             Say("묻는 창: " + string.Join(" / ", Ui0.Words(s).Split('\n').TakeLast(8)));
+            if (job.SourceLost)
+                throw new IOException("찾는 도중에 USB가 사라졌습니다. 화면: " + Ui0.Words(s));
             bool ask = Ui0.Find(s, "Dialog1") is not null;
             await Ui0.Click(s, ask && !deep ? "Dialog1" : "Dialog0");
             await Task.Delay(300);
@@ -274,6 +323,8 @@ public class RealUsbTests(ITestOutputHelper output)
 
         if (deep)
         {
+            if (job.Phase == JobPhase.Idle)
+                await Task.Run(() => Usb.Rest());
             if (job.Phase == JobPhase.Idle && job.View.Get("deep") is null)
                 s.RunDeep();
             await Ui0.Until(() => job.Phase == JobPhase.Deep, "정밀 검색 시작", 30);
@@ -358,9 +409,9 @@ public class RealUsbTests(ITestOutputHelper output)
         Say($"==== {round}");
         Say("포맷: " + await Task.Run(() => Usb.Format(fs)));
         var t = Stopwatch.StartNew();
-        var (folder, want) = await Task.Run(() => Usb.Fill(round));
+        var (folder, want) = await Task.Run(() => scenario == "big" ? Usb.FillBig(round, (4L << 30) + (200 << 20)) : Usb.Fill(round));
         Say($"파일 {want.Count}개를 넣음 ({t.Elapsed.TotalSeconds:0}초)");
-        if (scenario == "delete")
+        if (scenario != "format")
         {
             Usb.Require();
             Directory.Delete(folder, true);
@@ -371,9 +422,10 @@ public class RealUsbTests(ITestOutputHelper output)
         string before = await Task.Run(Usb.HashVolume);
         Say("찾기 전 해시: " + before);
         var s = Open(dir);
-        var job = await Search(s, Path.Combine(dir, "shots"), scenario == "delete" ? "Deleted" : "Formatted", scenario != "delete");
+        var job = await Search(s, Path.Combine(dir, "shots"), scenario == "format" ? "Formatted" : "Deleted", scenario == "format");
         var (same, _) = await Compare(s, job, want, dir, round);
         await s.ReleaseJob();
+        await Task.Run(() => Usb.Rest());
         string after = await Task.Run(Usb.HashVolume);
         Say("찾은 뒤 해시: " + after + (before == after ? " 그대로" : " 바뀜!"));
         Assert.Equal(before, after);
@@ -382,6 +434,9 @@ public class RealUsbTests(ITestOutputHelper output)
 
     [UsbFact("delete")]
     public Task 지운_파일을_되찾는다() => Ui0.Run(() => Round("delete"));
+    /// <summary>FAT32에는 4GB가 넘는 파일을 넣을 수 없으므로 exFAT이나 NTFS로 한다. C:에 9GB쯤 여유가 있어야 한다.</summary>
+    [UsbFact("big")]
+    public Task 넷_기가가_넘는_영상을_되찾는다() => Ui0.Run(() => Round("big"));
     [UsbFact("format")]
     public Task 빠른_포맷한_뒤_되찾는다() => Ui0.Run(() => Round("format"));
 }
