@@ -17,6 +17,9 @@ public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Wo
     }
 
     public SourceReader Source => open();
+    /// <summary>원본 장치가 도중에 사라졌는지 묻는 길. 작업이 채워 준다.</summary>
+    public Func<bool>? Lost { get; init; }
+    public bool SourceLost => Lost?.Invoke() == true;
 
     public static bool CanReadDirect(Candidate c, IReadOnlyList<Extent> ex) => c.Size > 0 && ex.Sum(x => x.Length) >= c.Size;
     /// <summary>
@@ -59,6 +62,8 @@ public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Wo
             };
             var r = await EngineProcess.RunAsync(spec, async (s, ct) => got = await PumpAsync(s.ReadAsync, c.Size, target, progress, ct).ConfigureAwait(false), cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
+            if (!r.Ok && !Source.StillThere())
+                throw new SourceLostException(SourceReader.LostMessage);
             return got is null ? new Extracted(0, "", false, false) : got with
             {
                 Complete = got.Complete && r.Ok

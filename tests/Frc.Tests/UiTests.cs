@@ -25,6 +25,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("새 파일을 저장하지 마세요", Ui0.Words(s));
         await Ui0.Click(s, "SituationFormatted");
         Assert.IsType<DevicePage>(s.Current);
+        await Ui0.Listed(s);
         var radios = Ui0.All<RadioButton>(s).ToList();
         var card = radios.First(r => AutomationPeerName(r).Contains("SanDisk"));
         Assert.True(card.IsEnabled);
@@ -47,6 +48,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         using var t = new Temp();
         var s = Ui0.Open(t, [Fakes.Card(Health.Warning), Fakes.UsbSsd()]);
         await Ui0.Click(s, "SituationDeleted");
+        await Ui0.Listed(s);
         Ui0.All<RadioButton>(s).First(r => AutomationPeerName(r).Contains("T7")).IsChecked = true;
         await Ui0.Click(s, "Next");
         Assert.True(s.DialogOpen);

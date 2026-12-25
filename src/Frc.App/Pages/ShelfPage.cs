@@ -42,6 +42,8 @@ public sealed class ShelfPage : Page
                 col.Children.Add(Ui.Say("복구냥이 만든 작업인지 확인할 수 없어 여기서는 지우지 않습니다. 필요 없는 폴더라면 탐색기에서 직접 지워 주세요. " + i.Folder, 13, "Sub").At(t: 4));
             if (i.Status == JobStatus.DeviceStopped)
                 col.Children.Add(Ui.Say("장치 문제로 멈춘 작업입니다. 이 장치를 다시 읽지 말고, 중요한 자료라면 전문 복구 업체에 문의해 주세요.", 14, "Suspect").At(t: 4));
+            if (i.Status == JobStatus.Unplugged)
+                col.Children.Add(Ui.Say("찾는 도중에 장치 연결이 끊긴 작업입니다. 장치를 다시 꽂고 결과 열기를 누르면 다시 찾을 수 있습니다. 또 끊기면 그만 읽고, 중요한 자료라면 전문 복구 업체에 문의해 주세요.", 14, "Suspect").At(t: 4));
             _list.Children.Add(Ui.Card(Ui.Grid("", "* a", col, acts.Middle().Cell(0, 1))).At(b: 10).Named(name));
         }
     }

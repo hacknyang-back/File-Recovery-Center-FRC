@@ -614,6 +614,11 @@ public sealed class ResultPage : Page
                 _status.Children.Add(Ui.Say($"사진과 문서를 검사하는 중, 남은 {Text.Count(_job.CheckingLeft)}개", 13, "Sub").Middle());
             if (_job.HasSource)
                 _status.Children.Add(Ui.Press(_job.View.Get("deep") is null ? "정밀 검색으로 더 찾기" : "정밀 검색 다시 하기", StartDeep, "Link").Id("MoreDeep"));
+            else if (_job.SourceLost)
+            {
+                _status.Children.Add(Ui.Say("장치 연결이 끊겨 이미 꺼내 둔 파일만 볼 수 있습니다", 13, "Suspect").Middle());
+                _status.Children.Add(Ui.Press("다시 연결", Reconnect, "Link").Id("Reconnect"));
+            }
             else
                 _status.Children.Add(Ui.Say("원본이 연결돼 있지 않아 이미 꺼내 둔 파일만 볼 수 있습니다", 13, "Suspect").Middle());
         }
@@ -633,6 +638,21 @@ public sealed class ResultPage : Page
             return;
         _version = _job.Version;
         Quiet();
+    }
+
+    async void Reconnect()
+    {
+        try
+        {
+            await Task.Run(_job.Reconnect);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Shell.Tell("아직 연결하지 못했습니다", e.Message, "장치를 다시 꽂고 탐색기에 나타난 다음 눌러 주세요.");
+            return;
+        }
+
+        Beat();
     }
 
     async void Quiet()

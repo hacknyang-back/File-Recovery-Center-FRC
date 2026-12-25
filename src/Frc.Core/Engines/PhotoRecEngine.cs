@@ -108,15 +108,16 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         bool syntax = File.Exists(log) && File.ReadAllText(log).Contains("Syntax error in command line", StringComparison.Ordinal);
         CarveEnd end = r.Ok && !syntax && book.Started ? CarveEnd.Completed : space ? CarveEnd.OutOfSpace : cancel.IsCancellationRequested ? CarveEnd.Cancelled : CarveEnd.EngineFailed;
         // PhotoRec은 장치가 도중에 빠져도 오류를 기록에만 남기고 끝까지 간 것처럼 끝난다.
-        bool lost = end == CarveEnd.Completed && src.IsDevice && (Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
-        if (lost)
+        bool gone = end is CarveEnd.Completed or CarveEnd.EngineFailed && !src.StillThere();
+        bool lost = end == CarveEnd.Completed && src.IsDevice && (gone || Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
+        if (lost || gone)
             end = CarveEnd.EngineFailed;
         string msg = end switch
         {
             CarveEnd.Completed => "정밀 검색이 끝났습니다.",
             CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
-            _ => $"정밀 검색이 끝까지 가지 못했습니다. {(lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+            _ => $"정밀 검색이 끝까지 가지 못했습니다. {(gone ? SourceReader.LostMessage : lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
         };
         ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 결과 {found} 올리지 않음 {book.Held} {command}");
         return new CarveResult(end, r, found, book.Held, msg);

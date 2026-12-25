@@ -70,7 +70,7 @@ public sealed class CopyPage : Page
                     return;
                 }
 
-                var disk = Host.Devices.List().FirstOrDefault(d => d.Fingerprint == _job.Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
+                var disk = (await Task.Run(Host.Devices.List)).FirstOrDefault(d => d.Fingerprint == _job.Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
                 var vol = disk.Volumes.FirstOrDefault(v => v.Letter is not null && v.Letter == _job.Plan.Letter);
                 Open = ct => ElevatedReader.StartAsync(Host.ReaderExe, disk, vol, _job.Plan.SourceLength, ct);
             }

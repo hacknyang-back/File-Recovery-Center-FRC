@@ -55,7 +55,7 @@ public sealed class SavePage : Page
         Place();
     }
 
-    void Place()
+    async void Place()
     {
         string sub = SafeNames.Component($"{DateTime.Now:yyyy-MM-dd} {_job.Plan.SourceName}");
         if (sub.Length > 60)
@@ -70,7 +70,13 @@ public sealed class SavePage : Page
                 return;
             }
 
-            var other = WorkPlaces.List(Host.Devices, _job.Ws.Guard, Product.ResultRoot, _bytes, _large).FirstOrDefault(p => p.Ok);
+            _folder = null;
+            _go.IsEnabled = false;
+            _where.Text = "저장할 수 있는 디스크를 확인하는 중입니다";
+            _why.Text = "";
+            var other = (await Task.Run(() => WorkPlaces.List(Host.Devices, _job.Ws.Guard, Product.ResultRoot, _bytes, _large))).FirstOrDefault(p => p.Ok);
+            if (_custom is not null)
+                return; // 기다리는 사이에 직접 골랐다
             if (other is not null)
             {
                 Set(Path.Combine(other.Path, sub));
@@ -176,6 +182,7 @@ public sealed class SavePage : Page
         SaveEnd.Completed => "저장을 마쳤습니다",
         SaveEnd.Cancelled => "저장을 멈췄습니다",
         SaveEnd.OutOfSpace => "저장할 공간이 모자라 멈췄습니다",
+        SaveEnd.SourceLost => "장치 연결이 끊겨 일부만 저장했습니다",
         _ => "저장 위치가 바뀌어 다시 확인이 필요합니다"
     };
 

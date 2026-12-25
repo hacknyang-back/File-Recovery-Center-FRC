@@ -76,10 +76,12 @@ public sealed class MethodPage : Page
 
     bool Large => Host.Method == Method.Preserve && Host.SourceLength > uint.MaxValue;
 
-    void Refresh()
+    int _asked;
+    async void Refresh()
     {
         if (_go is null)
             return;
+        int mine = ++_asked;
         var (b, i, d) = WorkPlaces.Need(Host.SourceLength, Host.Method, true);
         _table.Children.Clear();
         void R(string n, string v) => _table.Children.Add(Ui.Grid("", "* a", Ui.Say(n), Ui.Say(v, bold: true).Cell(0, 1)).At(8, 6, 8, 0));
@@ -89,7 +91,23 @@ public sealed class MethodPage : Page
         R("정밀 검색 임시 저장 (정밀 검색을 할 때만)", "약 " + Text.Size(d));
         R("마지막에 저장할 파일", "고른 파일의 합계");
         _table.Children.Add(Ui.Say("추정이며 보장하는 상한이 아닙니다. 실제로 필요한 공간은 이보다 많거나 적을 수 있어, 검색하는 동안 남은 공간을 계속 확인합니다.", 13, "Sub").At(8, 8, 8, 0));
-        var list = WorkPlaces.List(Host.Devices, Host.Guard(), Product.WorkRoot, Need(), Large, _custom ?? Host.Settings.WorkRoot);
+        _place = null;
+        _go.IsEnabled = false;
+        _where.Text = "쓸 수 있는 디스크를 확인하는 중입니다";
+        _why.Text = _need.Text = "";
+        var (devices, guard, need, large, prefer) = (Host.Devices, Host.Guard(), Need(), Large, _custom ?? Host.Settings.WorkRoot);
+        List<WorkPlace> list;
+        try
+        {
+            list = await Task.Run(() => WorkPlaces.List(devices, guard, Product.WorkRoot, need, large, prefer));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            list = [];
+        }
+
+        if (mine != _asked)
+            return; // 기다리는 사이에 다른 것을 골랐다
         _place = list.FirstOrDefault(p => p.Ok);
         _go.IsEnabled = _place is not null;
         if (_place is { } w)

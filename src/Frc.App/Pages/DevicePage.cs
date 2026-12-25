@@ -28,22 +28,30 @@ public sealed class DevicePage : Page
     }
 
     public override void Enter() => Load();
-    void Load()
+    int _load;
+    /// <summary>잠든 외장하드가 있으면 대답이 몇 초 늦는다. 그동안 화면이 멈추지 않게 뒤에서 묻는다.</summary>
+    async void Load()
     {
+        int mine = ++_load;
         _pick = null;
         _next.IsEnabled = false;
         _outer.Children.Clear();
         _inner.Children.Clear();
+        _more.Shown(false);
+        _outer.Children.Add(Ui.Card(Ui.Say("장치를 찾는 중입니다. 쉬고 있던 외장하드가 있으면 몇 초 걸립니다.", ink: "Sub")));
         IReadOnlyList<DiskInfo> all;
         try
         {
-            all = Host.Devices.List();
+            all = await Task.Run(Host.Devices.List);
         }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception)
         {
             all = [];
         }
 
+        if (mine != _load)
+            return; // 기다리는 사이에 새로 고침을 다시 눌렀다
+        _outer.Children.Clear();
         bool whole = Host.Situation is Situation.Vanished;
         foreach (var d in all.OrderBy(d => d.Number))
         {
@@ -67,7 +75,7 @@ public sealed class DevicePage : Page
     {
         var (why, text) = DeviceText.Judge(d, v);
         string kind = v?.FileSystem ?? (v is null ? "디스크 전체" : "읽을 수 없는 드라이브"), health = "상태 " + DeviceText.HealthLabel(d.Health);
-        var lines = Ui.Col(Ui.Grid("", "* a", Ui.Say($"{d.KindName}  {d.Model}{(v?.Letter is { } l ? $" ({l.TrimEnd('\\')})" : "")}", 16, bold: true), Ui.Say($"{kind}, {Text.Size(v?.Size ?? d.Size)}, {health}", 14, "Sub").Cell(0, 1)));
+        var lines = Ui.Col(Ui.Grid("", "* a", Ui.Say($"{d.KindName}  {DeviceText.Title(d, v)}", 16, bold: true), Ui.Say($"{(DeviceText.Label(v) is null ? "" : d.Model + ", ")}{kind}, {Text.Size(v?.Size ?? d.Size)}, {health}", 14, "Sub").Cell(0, 1)));
         if (text is not null)
             lines.Children.Add(Ui.Say(text, 14, why == DeviceText.Block.Failing ? "Suspect" : "Sub").At(t: 4));
         else if (d.LooksSsd)

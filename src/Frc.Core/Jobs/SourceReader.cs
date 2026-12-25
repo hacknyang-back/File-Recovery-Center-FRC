@@ -14,6 +14,41 @@ public sealed class SourceReader : IDisposable
     public long Length { get; }
     public bool IsDevice { get; }
     public int Sector => _sector;
+    /// <summary>읽는 도중에 장치가 사라졌는지. 한 번 끊긴 핸들은 다시 꽂아도 살아나지 않으므로 새로 열어야 한다.</summary>
+    public bool Lost { get; private set; }
+
+    public const string LostMessage = "원본 장치의 연결이 끊겼습니다.";
+    /// <summary>장치 없음, 준비 안 됨, 연결 끊김처럼 "사라졌다"는 뜻의 Windows 오류. 읽기 오류(불량 섹터)와는 다르다.</summary>
+    static bool MeansLost(int code) => code is 1167 or 21 or 55 or 433 or 1617 or 1006 or 6 or 2;
+    /// <summary>
+    /// 장치가 지금도 읽히는지 맨 앞과 맨 끝을 읽어 본다. 엔진은 장치가 사라져도 정상으로 끝났다고 할 때가 있어서 따로 묻는다.
+    /// 이미지 파일이면 묻지 않는다.
+    /// </summary>
+    public bool StillThere()
+    {
+        if (!IsDevice)
+            return true;
+        int failed = 0;
+        Span<byte> b = stackalloc byte[4096];
+        foreach (long at in (ReadOnlySpan<long>)[0, Math.Max(0, Length - b.Length)])
+            try
+            {
+                if (Read(at, b) == 0)
+                    failed++;
+            }
+            catch (SourceLostException)
+            {
+                return false;
+            }
+            catch (IOException)
+            {
+                failed++;
+            }
+
+        if (failed == 2)
+            Lost = true; // 양 끝이 다 안 읽히면 어떤 오류든 쓸 수 없는 장치다
+        return !Lost;
+    }
 
     SourceReader(string path, SafeFileHandle h, long length, int sector, bool device)
     {
@@ -62,10 +97,21 @@ public sealed class SourceReader : IDisposable
         }
     }
 
+    /// <summary>시험용. 이미지 파일을 도중에 사라질 수 있는 장치인 척 연다.</summary>
+    internal static SourceReader Pretend(string image, Func<bool> gone)
+    {
+        var h = File.OpenHandle(image, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+        return new SourceReader(image, h, RandomAccess.GetLength(h), 512, true)
+        {
+            _gone = gone
+        };
+    }
+
+    Func<bool>? _gone;
     static UnsupportedImageException Refuse(string kind) => new($"{kind} 형식은 이 판에서 읽지 못합니다. raw 이미지(.img, .dd, .raw, .bin)나 고정 크기 VHD를 골라 주세요.");
     /// <summary>
     /// 이동식 드라이브를 일반 권한으로 연다. 요청하는 권한은 GENERIC_READ뿐이다.
-    /// 이 경로는 실제 장치로 확인하지 않았다(docs/TO_VERIFY.md).
+    /// 2026-12-25에 진짜 USB로 확인했다(docs/VERIFICATION.md).
     /// </summary>
     public static SourceReader OpenVolume(char letter, long length, int sector)
     {
@@ -120,6 +166,8 @@ public sealed class SourceReader : IDisposable
             return done;
         }
 
+        if (Lost)
+            throw new SourceLostException(LostMessage);
         long a = offset / _sector * _sector, b = (offset + want + _sector - 1) / _sector * _sector;
         byte[] tmp = System.Buffers.ArrayPool<byte>.Shared.Rent((int)(b - a));
         try
@@ -127,6 +175,8 @@ public sealed class SourceReader : IDisposable
             int got = 0, all = (int)(b - a);
             while (got < all)
             {
+                if (_gone?.Invoke() == true)
+                    throw new IOException("없는 장치를 지정했습니다.", unchecked((int)0x800701B1)); // 433
                 int n = RandomAccess.Read(_h, tmp.AsSpan(got, all - got), a + got);
                 if (n == 0)
                     break;
@@ -136,6 +186,11 @@ public sealed class SourceReader : IDisposable
             done = Math.Clamp(got - (int)(offset - a), 0, want);
             tmp.AsSpan((int)(offset - a), done).CopyTo(buffer);
             return done;
+        }
+        catch (IOException e) when (MeansLost(e.HResult & 0xFFFF))
+        {
+            Lost = true;
+            throw new SourceLostException(LostMessage);
         }
         finally
         {

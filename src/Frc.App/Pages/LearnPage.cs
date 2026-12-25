@@ -228,7 +228,7 @@ public sealed class LearnPage : Page
         try
         {
             var guard = new WriteGuard(Host.Locator, Host.Devices, new SourceRef(null, null, []));
-            var place = WorkPlaces.List(Host.Devices, guard, Product.WorkRoot, 1L << 30, false, Host.Settings.WorkRoot).FirstOrDefault(p => p.Ok) ?? throw new IOException("작업 폴더로 쓸 수 있는 디스크가 없습니다.");
+            var place = (await Task.Run(() => WorkPlaces.List(Host.Devices, guard, Product.WorkRoot, 1L << 30, false, Host.Settings.WorkRoot))).FirstOrDefault(p => p.Ok) ?? throw new IOException("작업 폴더로 쓸 수 있는 디스크가 없습니다.");
             var v = guard.Check(place.Path, 1L << 30, false, tryWrite: true);
             if (!v.Ok)
                 throw new IOException(v.Message);

@@ -10,7 +10,8 @@ public enum SaveEnd
     Completed,
     Cancelled,
     OutOfSpace,
-    PlaceChanged
+    PlaceChanged,
+    SourceLost
 }
 
 public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs);
@@ -69,6 +70,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             all.AddRange(ws.Store.Many(part));
         long total = all.Sum(c => c.Size), done = 0;
         int failed = 0;
+        bool lost = false;
         using var root = new SafeRoot(ws.Guard, folder);
         bool around = ws.IsBelow(folder);
         bool fat = ws.Guard.Check(folder).Place.FileSystem is "FAT32" or "FAT";
@@ -194,6 +196,11 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 message = $"저장할 곳의 공간이 부족해 멈췄습니다. {Text.Count(all.Count - i)}개는 저장하지 않았습니다.";
                 break;
             }
+            catch (Exception e) when (e is SourceLostException or SourceBusyException && extractor.SourceLost)
+            {
+                lost = true; // 작업 폴더에 이미 꺼내 둔 파일은 저장할 수 있으므로 멈추지 않는다
+                Fail(SourceReader.LostMessage);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 Fail("저장하지 못했습니다. " + e.Message.Split('\n')[0]);
@@ -209,6 +216,12 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                     {
                     }
             }
+        }
+
+        if (lost && end == SaveEnd.Completed)
+        {
+            end = SaveEnd.SourceLost;
+            message = "저장하는 도중에 원본 장치의 연결이 끊겼습니다. 이미 저장한 파일은 그대로 있습니다. 장치를 다시 꽂고, 찾은 파일 화면 위쪽의 \"다시 연결\"을 누르면 나머지를 저장할 수 있습니다.";
         }
 
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));

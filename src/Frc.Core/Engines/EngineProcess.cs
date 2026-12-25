@@ -25,6 +25,8 @@ public sealed record EngineSpec(string Exe, IReadOnlyList<string> Args, string W
     public bool LowIntegrity { get; init; } = true;
     public IReadOnlyDictionary<string, string>? Env { get; init; }
     public string? RawArgs { get; init; }
+    /// <summary>도는 동안 지금까지 읽은 바이트 수를 알려 준다. 스스로 진행을 말해 주지 않는 엔진에 쓴다.</summary>
+    public Action<long>? OnRead { get; init; }
 }
 
 public sealed record EngineResult(EngineEnd End, uint ExitCode, TimeSpan Took, string StdErr, long ReadBytes, long WroteBytes)
@@ -100,6 +102,7 @@ public static class EngineProcess
                         forced = EngineEnd.TimedOut;
                     else if (Win32.QueryInformationJobObject(job, 8, out acc, Marshal.SizeOf<Win32.Accounting>(), IntPtr.Zero))
                     {
+                        spec.OnRead?.Invoke((long)acc.Io.ReadBytes);
                         var now = (acc.Io.ReadBytes + acc.Io.WriteBytes, acc.User + acc.Kernel);
                         if (now != last)
                         {

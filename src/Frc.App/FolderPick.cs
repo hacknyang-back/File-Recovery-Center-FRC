@@ -37,15 +37,30 @@ public static class FolderPick
             verdict.Ink(ok ? "Accent" : "Danger");
         }
 
-        void Fill(string? dir)
+        int fill = 0;
+        async void Fill(string? dir)
         {
+            int mine = ++fill;
             at = dir;
             list.Items.Clear();
             if (dir is null)
             {
-                foreach (string d in shell.Host.Devices.List().SelectMany(d => d.Volumes).Where(v => v.Letter is not null).Select(v => v.Letter!).Distinct().Order())
+                list.Items.Add(new ListBoxItem { Content = Ui.Say("드라이브를 확인하는 중입니다", 14, "Sub"), IsEnabled = false }.Named("드라이브를 확인하는 중입니다"));
+                List<(string, Verdict)> drives;
+                try
                 {
-                    var v = check(d, 0, large);
+                    drives = await Task.Run(() => shell.Host.Devices.List().SelectMany(d => d.Volumes).Where(v => v.Letter is not null).Select(v => v.Letter!).Distinct().Order().Select(d => (d, check(d, 0, large))).ToList());
+                }
+                catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception)
+                {
+                    drives = [];
+                }
+
+                if (mine != fill)
+                    return;
+                list.Items.Clear();
+                foreach (var (d, v) in drives)
+                {
                     var i = new ListBoxItem
                     {
                         Content = Ui.Say(v.Ok ? d : $"{d}  {v.Message}", 14, v.Ok ? "Text" : "Sub"),

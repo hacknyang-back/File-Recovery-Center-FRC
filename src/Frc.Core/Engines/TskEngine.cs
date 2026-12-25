@@ -36,16 +36,18 @@ public sealed record Partition(long Offset, long Length, int FsType, int BlockSi
 public sealed class TskEngine(EngineCatalog engines)
 {
     /// <returns>Partitions가 null이면 엔진이 이미지를 읽어 보지도 못한 것이다. 빈 목록이면 읽어 봤지만 아는 파일시스템이 없었다.</returns>
-    public async Task<(EngineResult Result, List<Partition>? Partitions, long Found)> ListAsync(SourceReader src, Workspace ws, IProgress<long>? progress, CancellationToken cancel)
+    public async Task<(EngineResult Result, List<Partition>? Partitions, long Found)> ListAsync(SourceReader src, Workspace ws, IProgress<long>? progress, CancellationToken cancel, Action<long>? onRead = null)
     {
         string dir = ws.EngineDir("tsk"), db = Path.Combine(dir, "tsk.db");
         var spec = new EngineSpec(engines.TskLoadDb, ["-i", "raw", "-d", db, src.Path], dir)
         {
             TimeLimit = TimeSpan.FromHours(6),
             StallLimit = TimeSpan.FromMinutes(10),
-            MemoryLimit = 4L << 30
+            MemoryLimit = 4L << 30,
+            OnRead = onRead
         };
         var (r, text) = await EngineProcess.CaptureAsync(spec, cancel, 1 << 20).ConfigureAwait(false);
+        onRead?.Invoke(r.ReadBytes);
         ws.Store.Log("tsk", $"tsk_loaddb {r.End} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 {text.Trim()} {r.StdErr}".Trim());
         List<Partition>? parts = null;
         long found = 0;

@@ -7,6 +7,7 @@ public sealed record ShelfItem(string Folder, JobPlan? Plan, DateTime Created, J
     public string StatusText => Problem ?? (Busy ? "다른 창에서 열려 있음" : Status switch
     {
         JobStatus.DeviceStopped => "장치 문제로 중단됨",
+        JobStatus.Unplugged => "장치 연결이 끊겨 멈춤",
         JobStatus.Kept => "결과 보관 중",
         _ => "검색 중 멈춤"
     });

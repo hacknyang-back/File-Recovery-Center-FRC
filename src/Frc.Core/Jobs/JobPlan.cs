@@ -85,7 +85,10 @@ public sealed record JobPlan(Situation Situation, Method Method, string SourceNa
 
 public static class DeviceText
 {
-    public static string Name(DiskInfo d, VolumeInfo? v) => $"{d.KindName} {d.Model} {Text.Size(v?.Size ?? d.Size)}{(v?.Letter is { } l ? $" ({l.TrimEnd('\\')})" : "")}";
+    public static string Name(DiskInfo d, VolumeInfo? v) => $"{d.KindName} {Title(d, v)} {Text.Size(v?.Size ?? d.Size)}";
+    /// <summary>드라이브에 붙인 이름. 탐색기에 보이는 이름이라 어느 장치인지 알아보기 쉽다. 장치에 적힌 글자이므로 믿지 않고 보이는 글자로 바꾼다.</summary>
+    public static string? Label(VolumeInfo? v) => string.IsNullOrWhiteSpace(v?.Label) ? null : JobReport.SafeText(v.Label.Trim());
+    public static string Title(DiskInfo d, VolumeInfo? v) => (Label(v) ?? d.Model) + (v?.Letter is { } l ? $" ({l.TrimEnd('\\')})" : "");
     public static string HealthLabel(Health h) => h switch
     {
         Health.Good => "양호",

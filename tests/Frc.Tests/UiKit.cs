@@ -83,6 +83,8 @@ static class Ui0
         return shell;
     }
 
+    /// <summary>장치 화면은 목록을 뒤에서 물으므로 줄이 나올 때까지 기다린다.</summary>
+    public static Task Listed(Shell s) => Until(() => All<RadioButton>(s).Any(), "장치 목록");
     public static async Task Idle() => await Dispatcher.CurrentDispatcher.InvokeAsync(() =>
     {
     }, DispatcherPriority.ContextIdle);

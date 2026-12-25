@@ -63,9 +63,9 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
         {
             r = await Inner(c, full, progress, cancel).ConfigureAwait(false);
         }
-        catch (Exception e) when (e is OperationCanceledException or SourceBusyException)
+        catch (Exception e) when (e is OperationCanceledException or SourceBusyException or SourceLostException)
         {
-            throw;
+            throw; // 파일이 잘못된 것이 아니다
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or EngineMissingException)
         {

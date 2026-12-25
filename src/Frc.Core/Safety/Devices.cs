@@ -68,17 +68,23 @@ public sealed record DiskInfo(int Number, string Model, string Serial, BusType B
 public interface IDeviceCatalog
 {
     IReadOnlyList<DiskInfo> List();
+    /// <summary>번호를 아는 디스크에만 묻는다. 저장할 곳을 확인할 때마다 상관없는 디스크까지 깨우지 않으려고 따로 두었다.</summary>
+    IReadOnlyList<DiskInfo> Only(IReadOnlyCollection<int> numbers) => [.. List().Where(d => numbers.Contains(d.Number))];
+    /// <summary>이동식 드라이브를 읽기 전용으로 연다. 시험에서는 이미지 파일을 장치인 척 돌려준다.</summary>
+    Jobs.SourceReader OpenVolume(char letter, long length, int sector) => Jobs.SourceReader.OpenVolume(letter, length, sector);
 }
 
 /// <summary>장치 목록. 속성과 파티션 정보만 묻고 섹터는 읽지 않는다. 관리자 권한도 쓰지 않는다.</summary>
 public sealed class DeviceCatalog : IDeviceCatalog
 {
-    public IReadOnlyList<DiskInfo> List()
+    public IReadOnlyList<DiskInfo> List() => Read(Enumerable.Range(0, 64), DiskQuery.Volumes());
+    /// <summary>드라이브 글자와 남은 공간은 묻지 않는다. 그것을 물으면 다른 디스크가 깨어난다.</summary>
+    public IReadOnlyList<DiskInfo> Only(IReadOnlyCollection<int> numbers) => Read(numbers, []);
+    static List<DiskInfo> Read(IEnumerable<int> numbers, List<VolumeInfo> volumes)
     {
-        var volumes = DiskQuery.Volumes();
         var system = new DiskLocator().Locate(Environment.SystemDirectory).Disks;
         var list = new List<DiskInfo>();
-        for (int n = 0; n < 64; n++)
+        foreach (int n in numbers)
         {
             using var h = Win32.OpenForQuery($@"\\.\PhysicalDrive{n}");
             if (h.IsInvalid)

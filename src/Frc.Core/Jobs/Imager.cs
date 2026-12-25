@@ -59,12 +59,12 @@ public sealed class BlockWalk(Func<long, Memory<byte>, int> read, long length, i
         {
             return read(at, into) == into.Length;
         }
-        catch (Exception e) when (e is IOException or Win32Exception)
+        catch (Exception e) when (e is IOException and not SourceLostException or Win32Exception)
         {
             int code = e is Win32Exception w ? w.NativeErrorCode : e.HResult & 0xFFFF;
             // 장치 없음, 준비 안 됨, 연결 끊김, 그런 장치 없음
             if (code is 1167 or 21 or 55 or 433 or 1617 or 6 or 2)
-                throw new SourceLostException("원본 장치의 연결이 끊겼습니다.");
+                throw new SourceLostException(SourceReader.LostMessage);
             return false;
         }
     }

@@ -16,6 +16,7 @@ public sealed class SearchPage : Page
     readonly ProgressBar _qb = new ProgressBar
     {
         Height = 8,
+        Maximum = 1,
         IsIndeterminate = true
     }.Named("빠른 검색 진행"), _db = new ProgressBar
     {
@@ -78,6 +79,12 @@ public sealed class SearchPage : Page
         if (!ReferenceEquals(Shell.Current, this))
             return;
         Ui.Announce(this, r.Message);
+        if (r.Lost)
+        {
+            await Unplugged();
+            return;
+        }
+
         if (r.Engine.End == EngineEnd.Cancelled)
             return; // 이 화면에 남아 다시 하거나 정밀 검색을 고를 수 있다
         if (!r.Done && await Shell.Ask("빠른 검색이 끝까지 가지 못했습니다", [r.Message], ["계속", "이 화면에 있기"]) != 0)
@@ -92,6 +99,13 @@ public sealed class SearchPage : Page
 
         if (r.Found > 0 || _job.Phase == JobPhase.Idle)
             Shell.Go(new ResultPage(Shell));
+    }
+
+    /// <summary>찾는 도중에 장치가 사라졌다. 왜 그럴 수 있는지와 할 일을 알린다.</summary>
+    async Task Unplugged()
+    {
+        if (await Shell.Ask("장치 연결이 끊겼습니다", ["찾는 도중에 장치가 사라져 멈췄습니다. 헐겁게 꽂혔거나, 오래 읽어 뜨거워졌거나, 장치가 고장 나고 있을 수 있습니다.", "장치를 뽑아 잠시 식힌 다음, PC 본체에 있는 다른 구멍에 꽂아 주세요. 그런 다음 다시 찾으면 처음부터 찾습니다.", "또 끊기면 그만 읽는 편이 안전합니다. 중요한 자료라면 전문 복구 업체에 문의해 주세요."], ["다시 꽂았습니다. 다시 찾기", "이 화면에 있기"]) == 0)
+            RunQuick();
     }
 
     async void StartDeep()
@@ -130,19 +144,36 @@ public sealed class SearchPage : Page
         }
     }
 
+    /// <summary>
+    /// 빠른 검색의 진행. 엔진이 진행을 말해 주지 않아 읽은 양으로 어림한다. NTFS는 이름 기록이 한곳에 모여 있어 이보다 훨씬 빨리 끝나므로 "최대"라고 적는다.
+    /// </summary>
+    internal static (string Line, double Part) QuickLine(TimeSpan took, long found, long read, long length)
+    {
+        string s = Text.Took(took) + " 지남", f = found > 0 ? $", {Text.Count(found)}개 찾음" : "";
+        if (read <= 0 || length <= 0)
+            return (s + f, 0);
+        if (read >= length)
+            return (s + ", 목록을 정리하는 중" + f, 1);
+        double part = (double)read / length;
+        return ($"{s}, {Text.Size(length)} 가운데 {Text.Size(read)} 읽음{(took.TotalSeconds < 10 ? "" : ", 남은 시간 최대 " + Text.About(took / part - took))}{f}", part);
+    }
+
     void Paint()
     {
         bool quick = _job.Phase == JobPhase.Quick, deep = _job.Phase == JobPhase.Deep;
         string? qdone = _job.View.Get("quick"), ddone = _job.View.Get("deep");
-        _q.Text = quick ? $"{Text.Took(DateTime.UtcNow - _job.PhaseStarted)} 지남, {Text.Count(_job.QuickFound)}개 찾음" : qdone is not null ? (_job.QuickDone ? "✓ " : "") + qdone + (_job.QuickTook > TimeSpan.Zero ? $" ({Text.Took(_job.QuickTook)})" : "") : "기다리는 중";
+        var (line, part) = QuickLine(DateTime.UtcNow - _job.PhaseStarted, _job.QuickFound, _job.QuickRead, _job.Plan.SourceLength);
+        _q.Text = quick ? line : qdone is not null ? (_job.QuickDone ? "✓ " : "") + qdone + (_job.QuickTook > TimeSpan.Zero ? $" ({Text.Took(_job.QuickTook)})" : "") : "기다리는 중";
         _qb.Shown(quick);
-        _again.Shown(_job.Phase == JobPhase.Idle && qdone is not null && !_job.QuickDone && _job.HasSource);
+        _qb.IsIndeterminate = part is 0 or 1;
+        _qb.Value = part;
+        _again.Shown(_job.Phase == JobPhase.Idle && qdone is not null && !_job.QuickDone && (_job.HasSource || _job.SourceLost));
         var p = _job.DeepProgress;
         _db.Shown(deep);
         _db.IsIndeterminate = deep && p is null;
         if (p is not null)
             _db.Value = p.Fraction;
-        _deep.Shown(!deep && !quick && qdone is not null && _job.HasSource);
+        _deep.Shown(!deep && !quick && qdone is not null && (_job.HasSource || _job.SourceLost));
         _d.Text = deep ? p is null ? "준비하는 중" : $"{p.Fraction * 100:0}%, {Text.Count(p.Found)}개 찾음, 남은 시간 {(p.Left is { } l && DateTime.UtcNow - _job.PhaseStarted > TimeSpan.FromSeconds(20) ? Text.About(l) : "계산 중")}" : ddone is not null ? (_job.View.Get("deep_end") == nameof(CarveEnd.Completed) ? "✓ " : "") + ddone : "아직 시작하지 않았습니다. 이름이 사라진 파일까지 찾고 싶을 때 씁니다.";
         if (deep)
             CountKinds();

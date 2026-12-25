@@ -39,6 +39,7 @@ public class ShotTests
             Task Snap(string name) => Ui0.Shot(s, Path.Combine(to, d, $"{++n:00}-{name}.png"));
             await Snap("home");
             await Ui0.Click(s, "SituationFormatted");
+            await Ui0.Listed(s);
             foreach (var e in Ui0.All<Expander>(s))
                 e.IsExpanded = true;
             await Task.Delay(600);
@@ -49,6 +50,7 @@ public class ShotTests
             s.Host.Situation = Situation.Deleted;
             await s.Home();
             await Ui0.Click(s, "SituationDeleted");
+            await Ui0.Listed(s);
             Ui0.All<RadioButton>(s).First(r => r.IsEnabled && Ui0.Words(r).Contains("T7")).IsChecked = true;
             await Ui0.Click(s, "Next");
             await Snap("ssd-dialog");

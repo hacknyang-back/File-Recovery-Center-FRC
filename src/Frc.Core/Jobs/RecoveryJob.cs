@@ -20,7 +20,9 @@ public enum JobStatus
 {
     Stopped,
     Kept,
-    DeviceStopped
+    DeviceStopped,
+    /// <summary>찾는 도중에 장치 연결이 끊겼다. 다시 꽂으면 처음부터 찾을 수 있다.</summary>
+    Unplugged
 }
 
 /// <summary>
@@ -38,6 +40,8 @@ public sealed class RecoveryJob : IAsyncDisposable
     Task _saving = Task.CompletedTask;
     readonly Lock _saveGate = new();
     SourceReader? _source;
+    readonly IDeviceCatalog _devices;
+    readonly Lock _reconnect = new();
     public EngineCatalog Engines { get; }
     public Workspace Ws { get; }
     public JobStore Store => Ws.Store;
@@ -54,6 +58,8 @@ public sealed class RecoveryJob : IAsyncDisposable
     public CarveProgress? DeepProgress { get; private set; }
     public ImageProgress? CopyProgress { get; private set; }
     public long QuickFound { get; private set; }
+    /// <summary>빠른 검색이 지금까지 원본에서 읽은 바이트 수. FAT32와 exFAT은 이름 기록이 곳곳에 흩어져 있어 장치를 거의 다 읽는다.</summary>
+    public long QuickRead { get; private set; }
     public DateTime PhaseStarted { get; private set; }
     public TimeSpan QuickTook { get; private set; }
     public long CheckingLeft { get; private set; }
@@ -63,19 +69,22 @@ public sealed class RecoveryJob : IAsyncDisposable
     long _version;
     void Touch() => Interlocked.Increment(ref _version);
     /// <summary>원본을 지금 읽어도 되는지. 아니면 까닭을 돌려준다.</summary>
-    public string? SourceBlocked => _source is null ? "원본이 연결돼 있지 않습니다. 원본을 연결하고 작업을 다시 열어 주세요." : Phase == JobPhase.Quick ? "빠른 검색이 끝나면 볼 수 있습니다." : _source.IsDevice && Phase == JobPhase.Deep ? "정밀 검색이 끝나면 미리 볼 수 있습니다." : null; // 빠른 검색은 목록을 다 옮긴 뒤에야 덮어쓴 자리를 표시한다. 그 전에는 아무것도 검사하지 않는다
+    public string? SourceBlocked => SourceLost ? SourceReader.LostMessage + " 장치를 다시 꽂고, 찾은 파일 화면 위쪽의 \"다시 연결\"을 눌러 주세요." : _source is null ? "원본이 연결돼 있지 않습니다. 원본을 연결하고 작업을 다시 열어 주세요." : Phase == JobPhase.Quick ? "빠른 검색이 끝나면 볼 수 있습니다." : _source.IsDevice && Phase == JobPhase.Deep ? "정밀 검색이 끝나면 미리 볼 수 있습니다." : null; // 빠른 검색은 목록을 다 옮긴 뒤에야 덮어쓴 자리를 표시한다. 그 전에는 아무것도 검사하지 않는다
 
     public bool Readable(Candidate c) => c.Stage is not null || SourceBlocked is null;
     /// <summary>빠른 검색을 끝까지 했는지. 멈췄거나 실패했으면 다시 할 수 있다.</summary>
     public bool QuickDone => View.Get("quick_done") == "1";
     /// <summary>저장하는 중인지. 이때 작업을 닫으려면 먼저 물어야 한다.</summary>
     public bool Saving => !_saving.IsCompleted;
-    public bool HasSource => _source is not null;
+    public bool HasSource => _source is { Lost: false };
+    /// <summary>찾거나 저장하는 도중에 장치가 사라졌다. 다시 꽂은 뒤 검색을 다시 하면 새로 연결한다.</summary>
+    public bool SourceLost => _source is { Lost: true };
     public bool NeedsCopy => Plan.Method == Method.Preserve && Store.Get("image_sha256") is null;
 
-    RecoveryJob(EngineCatalog engines, WriteGuard guard, string folder, JobPlan? plan)
+    RecoveryJob(EngineCatalog engines, WriteGuard guard, IDeviceCatalog devices, string folder, JobPlan? plan)
     {
         Engines = engines;
+        _devices = devices;
         Ws = new Workspace(guard, folder);
         try
         {
@@ -97,7 +106,10 @@ public sealed class RecoveryJob : IAsyncDisposable
             }
 
             Plan = plan ?? JobPlan.FromJson(Ws.Store.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
-            Extractor = new Extractor(engines, () => SourceBlocked is { } why ? throw new SourceBusyException(why) : _source!, Ws);
+            Extractor = new Extractor(engines, () => SourceBlocked is { } why ? throw new SourceBusyException(why) : _source!, Ws)
+            {
+                Lost = () => SourceLost
+            };
             Checker = new Checker(engines, Extractor, Ws);
             Thumbs = new Thumbs(this);
             View = Store.OpenView();
@@ -123,11 +135,11 @@ public sealed class RecoveryJob : IAsyncDisposable
     {
         if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any(f => !(plan.Practice && Path.GetFileName(f) == Learn.Practice.FileName)))
             throw new IOException("작업 폴더가 비어 있지 않습니다.");
-        var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), folder, plan);
+        var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), devices, folder, plan);
         try
         {
             if (!job.NeedsCopy)
-                job.OpenSource(devices);
+                job.OpenSource();
             job.StartChecking();
             return job;
         }
@@ -146,13 +158,13 @@ public sealed class RecoveryJob : IAsyncDisposable
         JobPlan plan;
         using (var db = JobStore.Peek(Path.Combine(folder, "job.db"))) // 원본과 같은 디스크인지 판정하기 전이므로 고치지 않고 읽는다
             plan = JobPlan.FromJson(db.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
-        var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), folder, null);
+        var job = new RecoveryJob(engines, new WriteGuard(locator, devices, plan.Protects()), devices, folder, null);
         try
         {
             try
             {
                 if (!job.NeedsCopy)
-                    job.OpenSource(devices);
+                    job.OpenSource();
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
@@ -169,7 +181,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         }
     }
 
-    void OpenSource(IDeviceCatalog devices)
+    void OpenSource()
     {
         if (Plan.Method == Method.Preserve)
         {
@@ -190,14 +202,31 @@ public sealed class RecoveryJob : IAsyncDisposable
             return;
         }
 
-        var d = devices.List().FirstOrDefault(d => d.Fingerprint == Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
-        string letter = Plan.Letter ?? d.Volumes.FirstOrDefault(v => v.Letter is not null)?.Letter ?? throw new IOException("드라이브 문자가 없는 장치는 원본 보존 복구로만 찾을 수 있습니다.");
-        if (!d.Volumes.Any(v => v.Letter == letter))
-            throw new IOException("드라이브 문자가 바뀌었습니다.");
-        _source = SourceReader.OpenVolume(letter[0], Plan.SourceLength, Plan.SectorSize);
+        var d = _devices.List().FirstOrDefault(d => d.Fingerprint == Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
+        // 다시 꽂으면 드라이브 글자가 바뀌기도 한다. 같은 장치에서 크기가 같은 드라이브가 하나뿐이면 그것이다.
+        var same = d.Volumes.Where(v => v.Letter is not null && v.Size == Plan.SourceLength).ToList();
+        string letter = (same.FirstOrDefault(v => v.Letter == Plan.Letter) ?? (same.Count == 1 ? same[0] : null))?.Letter ?? throw new IOException("아까 고른 드라이브를 이 장치에서 찾지 못했습니다. 처음 화면에서 새로 시작해 주세요.");
+        _source = _devices.OpenVolume(letter[0], Plan.SourceLength, Plan.SectorSize);
     }
 
     void SetStatus(JobStatus s) => Ws.Store.Set("status", s.ToString());
+    /// <summary>장치가 사라졌다가 돌아왔으면 새로 연다. 같은 장치가 아니거나 아직 없으면 까닭을 던진다.</summary>
+    public void Reconnect()
+    {
+        lock (_reconnect) // 단추를 빨리 두 번 눌러도 장치를 한 번만 연다
+        {
+            if (!SourceLost)
+                return;
+            var old = _source!;
+            OpenSource();
+            old.Dispose();
+        }
+
+        SetStatus(JobStatus.Kept);
+        Touch();
+        Wake();
+    }
+
     async Task<T> Searching<T>(JobPhase phase, Func<CancellationToken, Task<T>> work)
     {
         if (!await _search.WaitAsync(0).ConfigureAwait(false))
@@ -253,17 +282,24 @@ public sealed class RecoveryJob : IAsyncDisposable
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (QuickDone)
             throw new InvalidOperationException("빠른 검색은 이미 했습니다.");
-        QuickFound = 0;
+        Reconnect();
+        QuickFound = QuickRead = 0;
         var r = await QuickSearch.RunAsync(Engines, Source(), Ws, new Direct<long>(n =>
         {
             QuickFound = n;
             Touch();
-        }), ct, Unread()).ConfigureAwait(false);
+        }), ct, Unread(), n => QuickRead = n).ConfigureAwait(false);
         Quick = r;
         QuickFound = r.Found;
         QuickTook = clock.Elapsed;
         Store.Set("quick", r.Message);
         Store.Set("quick_done", r.Done ? "1" : null);
+        if (r.Lost)
+        {
+            SetStatus(JobStatus.Unplugged);
+            return r;
+        }
+
         if (r.Partitions.Any(p => p.IsFat || p.IsExFat))
             Store.Set("guessed_names", "1");
         SetStatus(JobStatus.Kept);
@@ -272,6 +308,7 @@ public sealed class RecoveryJob : IAsyncDisposable
     /// <summary>정밀 검색. 이어하기가 없으므로 다시 하면 앞서 정밀 검색으로 찾은 목록을 비우고 처음부터 한다.</summary>
     public Task<CarveResult> DeepAsync(IReadOnlyCollection<FileKind> kinds) => Searching(JobPhase.Deep, async ct =>
     {
+        Reconnect();
         if (Store.Count(Engine.PhotoRec) > 0)
         {
             Store.Remove(Engine.PhotoRec);
@@ -290,7 +327,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         Deep = r;
         Store.Set("deep", r.Message);
         Store.Set("deep_end", r.End.ToString());
-        SetStatus(r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
+        SetStatus(SourceLost ? JobStatus.Unplugged : r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
         return r;
     });
     /// <summary>복사할 때 장치에서 읽지 못해 0으로 채운 자리.</summary>
@@ -332,7 +369,7 @@ public sealed class RecoveryJob : IAsyncDisposable
                         {
                             await CheckOne(c, false, null, t).ConfigureAwait(false);
                         }
-                        catch (SourceBusyException)
+                        catch (Exception e) when (e is SourceBusyException or SourceLostException)
                         {
                             lock (tried)
                                 tried.Remove(id);

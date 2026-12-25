@@ -299,7 +299,7 @@ public sealed class Shell : Window
     public async Task<bool> AskDeep()
     {
         var j = Host.Job!;
-        if (j.SourceBlocked is { } why && j.Phase == JobPhase.Idle)
+        if (j.SourceBlocked is { } why && j.Phase == JobPhase.Idle && !j.SourceLost)
         {
             Tell("정밀 검색을 할 수 없습니다", why);
             return false;
