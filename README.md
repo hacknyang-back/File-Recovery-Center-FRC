@@ -152,6 +152,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 복구냥의 코드는 [MIT 라이선스](LICENSE)입니다. 저작권 표시를 남기면 누구나 쓰고, 고치고, 나눌 수 있습니다.
 함께 든 엔진과 부품은 저마다의 라이선스를 따르고, 전문은 [licenses](licenses/README.txt)에 있습니다.
+저장소의 `memory/`는 [HackNyang Dev Kit](https://github.com/hacknyang-back/HackNyang-Dev-Kit)에서 가져온 개발 도구이고 [Apache License 2.0](memory/LICENSE)을 따릅니다. 설치 파일에는 들어가지 않습니다.
 
 <div align="center">
   <img src="docs/readme/bokgunyang.svg" width="40" alt=""><br><sub>복구냥이 찾아 주는 HackNyang File Recovery Center · Product design by HackNyang</sub>
