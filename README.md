@@ -4,7 +4,7 @@
   <p><strong>File Recovery Center</strong></p>
   <p>USB, SD카드, 외장하드에서 지운 파일을 되찾고, 되찾은 내용이 정말 맞는지까지 확인하는 Windows 무료 복구 프로그램</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.0-1F9E8F" alt="버전 0.1.0">
+    <img src="https://img.shields.io/badge/version-0.1.1-1F9E8F" alt="버전 0.1.1">
     <img src="https://img.shields.io/badge/Windows-10_%2F_11-0078D4" alt="Windows 10 / 11">
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">
@@ -24,7 +24,7 @@
 > USB나 SD카드에서 지운 파일을 찾는다면 그대로 설치해도 됩니다. 그 USB에는 더 이상 아무것도 저장하지 마세요.
 
 > [!IMPORTANT]
-> **v0.1.0은 실제 USB, SD카드, 하드디스크와 Windows 10에서 확인하지 못했습니다.** 시험은 Windows 11 PC 한 대에서, 디스크를 통째로 복사한 이미지 파일로만 했습니다. 하나뿐인 중요한 자료라면 전문 복구 업체에 먼저 물어보세요. 확인하지 못한 것은 [여기](docs/TO_VERIFY.md)에 모두 적었습니다.
+> **실제 USB에서 파일을 되찾는 것까지는 아직 확인하지 못했습니다.** v0.1.1은 실제 USB 한 개에서 읽히는 것까지만 봤고, 도중에 그 USB가 멈춰 검색을 끝내지 못했습니다. 되찾기 시험은 Windows 11 PC 한 대에서, 디스크를 통째로 복사한 이미지 파일로만 했습니다. SD카드, 하드디스크, Windows 10에서는 해 보지 못했습니다. 하나뿐인 중요한 자료라면 전문 복구 업체에 먼저 물어보세요. 확인하지 못한 것은 [여기](docs/TO_VERIFY.md)에 모두 적었습니다.
 
 - SSD에서 지운 파일은 되살리기 어렵습니다. Windows가 지운 자리를 바로 비우라고 SSD에 알려 주기 때문입니다(TRIM).
 - 덮어써진 내용은 어떤 프로그램도 되돌릴 수 없습니다.
@@ -112,7 +112,7 @@ flowchart LR
 | [src/Frc.App](src/Frc.App) | WPF 화면과 배움터 |
 | [src/Frc.Reader](src/Frc.Reader) | 관리자 권한으로 도는 유일한 부품. 장치를 읽어 보내기만 합니다. |
 | [src/Frc.Setup](src/Frc.Setup) | 설치와 제거 |
-| [tests](tests) | 자동 시험. 진짜 디스크는 쓰지 않습니다. |
+| [tests](tests) | 자동 시험. 진짜 디스크는 쓰지 않습니다. [RealUsbTests.cs](tests/Frc.Tests/RealUsbTests.cs)만 USB를 **지우고 포맷하는** 시험이고, 어느 USB인지 환경 변수로 적어 주지 않으면 건너뜁니다. |
 | [tools](tools) | 엔진 받기, 빌드, 채점 도구 |
 
 처음 읽는다면 [WriteGuard.cs](src/Frc.Core/Safety/WriteGuard.cs)(저장 위치 보호)와 [JpegCheck.cs](src/Frc.Core/Check/JpegCheck.cs)(사진 검사)를 권합니다. 이 프로그램의 가장 중요한 두 생각이 들어 있습니다.
