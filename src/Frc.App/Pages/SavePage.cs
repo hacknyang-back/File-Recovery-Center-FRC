@@ -189,7 +189,7 @@ public sealed class SavePage : Page
     void Done(SaveResult r, string? report)
     {
         string title = Titles(r.End);
-        var col = Body(Ui.Grid("", "* a", Ui.Title(title), new Image { Source = Mascot.Image, Width = 72, Height = 72 }.Cell(0, 1)).At(b: 10));
+        var col = Body(Ui.Grid("", "* a", Ui.Title(title), Mascot.View(72).Cell(0, 1)).At(b: 10));
         var counts = Ui.Wrap();
         foreach (var s in Enum.GetValues<Shown>())
             counts.Children.Add(Ui.Badge(s, $"{Candidate.Label(s)} {Text.Count(r.Saved(s))}개", 17).At(r: 28));

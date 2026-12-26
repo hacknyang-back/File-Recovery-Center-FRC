@@ -325,7 +325,7 @@ public sealed class LearnPage : Page
             else if (n == 2)
             {
                 Hill(720, 14, "#8FBF9F", 0.01);
-                d.DrawImage(Mascot.Image, new Rect(390, 170, 500, 500));
+                d.DrawImage(Mascot.Card, new Rect(390, 170, 500, 500));
             }
             else
             {

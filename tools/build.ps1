@@ -33,7 +33,7 @@ $refs = 'mscorlib', 'System', 'System.Core', 'System.IO.Compression', 'System.Xa
 $refs += 'WPF\WindowsBase', 'WPF\PresentationCore', 'WPF\PresentationFramework' | ForEach-Object { "-r:$fx\$_.dll" }
 $src = @(Get-ChildItem (Join-Path $root 'src\Frc.Setup') -Filter *.cs | ForEach-Object { $_.FullName }) + (Join-Path $root 'src\Frc.App\Mascot.cs')
 $info = Join-Path $obj 'version.cs'; "[assembly: System.Reflection.AssemblyVersion(`"$version.0`")] [assembly: System.Reflection.AssemblyFileVersion(`"$version.0`")]" | Out-File $info -Encoding utf8
-$common = @('exec', $csc, '-nologo', '-noconfig', '-nostdlib', '-target:winexe', '-platform:anycpu', '-optimize+', '-deterministic', '-debug-', '-langversion:latest', '-nullable:enable', '-warnaserror', '-codepage:65001', "-pathmap:$root=/_/", "-win32icon:$root\src\Frc.App\app.ico", "-win32manifest:$root\src\Frc.Setup\app.manifest") + $refs + $src + $info
+$common = @('exec', $csc, '-nologo', '-noconfig', '-nostdlib', '-target:winexe', '-platform:anycpu', '-optimize+', '-deterministic', '-debug-', '-langversion:latest', '-nullable:enable', '-warnaserror', '-codepage:65001', "-pathmap:$root=/_/", "-win32icon:$root\src\Frc.App\app.ico", "-win32manifest:$root\src\Frc.Setup\app.manifest", "-resource:$root\src\Frc.App\rescue.png,rescue.png", "-resource:$root\src\Frc.App\rescue-face.png,rescue-face.png") + $refs + $src + $info
 if ($Test) { $common += '-define:TEST_LAYOUT' }
 $uninstall = Join-Path $obj 'uninstall.exe'; Invoke-Tool 'dotnet' ($common + "-out:$uninstall")
 

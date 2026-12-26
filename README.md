@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="docs/readme/bokgunyang.svg" width="120" alt="HackNyang 복구냥 마스코트. 돋보기를 든 청록색 고양이">
+  <img src="docs/readme/rescue.png" width="120" alt="HackNyang 복구냥의 마스코트 레스큐(Rescue). 고글을 쓰고 컴퓨터 앞에 앉은 고양이">
   <h1>HackNyang 복구냥</h1>
   <p><strong>File Recovery Center</strong></p>
   <p>USB, SD카드, 외장하드에서 지운 파일을 되찾고, 되찾은 내용이 정말 맞는지까지 확인하는 Windows 무료 복구 프로그램</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.1-1F9E8F" alt="버전 0.1.1">
+    <img src="https://img.shields.io/badge/version-0.1.2-1F9E8F" alt="버전 0.1.2">
     <img src="https://img.shields.io/badge/Windows-10_%2F_11-0078D4" alt="Windows 10 / 11">
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">
@@ -152,8 +152,9 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 복구냥의 코드는 [MIT 라이선스](LICENSE)입니다. 저작권 표시를 남기면 누구나 쓰고, 고치고, 나눌 수 있습니다.
 함께 든 엔진과 부품은 저마다의 라이선스를 따르고, 전문은 [licenses](licenses/README.txt)에 있습니다.
+고양이 그림(레스큐)과 HackNyang 이름은 MIT 라이선스에 들어 있지 않습니다. 그림이 어디서 왔는지는 [그림의 출처](docs/brand/PROVENANCE.md)에 적었습니다.
 저장소의 `memory/`는 [HackNyang Dev Kit](https://github.com/hacknyang-back/HackNyang-Dev-Kit)에서 가져온 개발 도구이고 [Apache License 2.0](memory/LICENSE)을 따릅니다. 설치 파일에는 들어가지 않습니다.
 
 <div align="center">
-  <img src="docs/readme/bokgunyang.svg" width="40" alt=""><br><sub>복구냥이 찾아 주는 HackNyang File Recovery Center · Product design by HackNyang</sub>
+  <img src="docs/readme/rescue-face.png" width="40" alt=""><br><sub>복구냥이 찾아 주는 HackNyang File Recovery Center · Product design by HackNyang</sub>
 </div>

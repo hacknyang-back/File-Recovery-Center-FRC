@@ -559,7 +559,7 @@ public sealed class ResultPage : Page
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.MaxWidth = 460;
         bool deep = _job.View.Get("deep") is not null;
-        _empty.Children.Add(new Image { Source = Mascot.Image, Width = 88, Height = 88 }.At(b: 10));
+        _empty.Children.Add(Mascot.View(88).At(b: 10));
         if (total > 0 && (_node is not null || _shown is not null || _search.Text.Length > 0 || _kind.SelectedIndex + _size.SelectedIndex + _date.SelectedIndex > 0 || _groups.IsChecked == true))
         {
             _empty.Children.Add(Ui.Say("이 조건에 맞는 파일이 없습니다. 거르는 조건을 바꿔 보세요."));

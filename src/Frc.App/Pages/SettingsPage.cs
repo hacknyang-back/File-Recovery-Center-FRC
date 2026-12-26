@@ -57,7 +57,7 @@ public sealed class AboutPage : Page
 
     public AboutPage(Shell shell) : base(shell)
     {
-        var col = Body(Ui.Row(new Image { Source = Mascot.Image, Width = 72, Height = 72 }.At(r: 16), Ui.Col(Ui.Title("복구냥 " + Product.Version), Ui.Say("HackNyang File Recovery Center. 복구냥의 코드는 MIT 라이선스입니다.", 14, "Sub")).Middle()).At(b: 16), Ui.Say("실제로 파일을 찾는 일은 아래의 공개 소프트웨어가 합니다. 복구냥은 이 프로그램들을 따로 실행하고, 결과를 모아 검사하고 보여 줍니다.").At(b: 16));
+        var col = Body(Ui.Row(Mascot.View(72).At(r: 16), Ui.Col(Ui.Title("복구냥 " + Product.Version), Ui.Say("HackNyang File Recovery Center. 복구냥의 코드는 MIT 라이선스입니다.", 14, "Sub")).Middle()).At(b: 16), Ui.Say("실제로 파일을 찾는 일은 아래의 공개 소프트웨어가 합니다. 복구냥은 이 프로그램들을 따로 실행하고, 결과를 모아 검사하고 보여 줍니다.").At(b: 16));
         foreach (var p in EngineCatalog.Manifest.Packages)
         {
             var pkg = p;

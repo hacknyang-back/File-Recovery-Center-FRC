@@ -255,7 +255,6 @@ namespace HackNyang.Frc.Setup
             FontFamily = new FontFamily("Malgun Gothic, Segoe UI");
             FontSize = 15;
             UseLayoutRounding = true;
-            Icon = new DrawingIcon().Make();
             var d = new DockPanel();
             DockPanel.SetDock(_acts, Dock.Bottom);
             d.Children.Add(_acts);
@@ -277,13 +276,8 @@ namespace HackNyang.Frc.Setup
             {
                 Margin = new Thickness(0, 0, 0, 14)
             };
-            var cat = new Image
-            {
-                Source = Mascot.Image,
-                Width = 64,
-                Height = 64,
-                Margin = new Thickness(0, 0, 16, 0)
-            };
+            var cat = Mascot.View(64);
+            cat.Margin = new Thickness(0, 0, 16, 0);
             head.Children.Add(cat);
             var t = new TextBlock
             {
@@ -354,18 +348,5 @@ namespace HackNyang.Frc.Setup
         }
 
         public void Foot(string text) => _body.Children.Add(new TextBlock { Text = text, FontSize = 13, Foreground = Sub, TextWrapping = TextWrapping.Wrap, LineHeight = 20 });
-        sealed class DrawingIcon
-        {
-            public ImageSource Make()
-            {
-                var v = new DrawingVisual();
-                using (var c = v.RenderOpen())
-                    c.DrawImage(Mascot.Image, new Rect(0, 0, 64, 64));
-                var b = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
-                b.Render(v);
-                b.Freeze();
-                return b;
-            }
-        }
     }
 }

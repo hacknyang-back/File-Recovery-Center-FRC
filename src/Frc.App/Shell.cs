@@ -70,10 +70,9 @@ public sealed class Shell : Window
         FontSize = 14;
         this.Fill("Bg");
         this.Ink("Text");
-        Icon = IconImage();
         AutomationProperties.SetName(this, "복구냥 파일 복구");
         InputMethod.SetPreferredImeState(this, InputMethodState.DoNotCare);
-        var logo = Ui.Press(Ui.Row(new Image { Source = Mascot.Image, Width = 34, Height = 34 }.At(r: 10), Ui.Say("복구냥", 18, bold: true).Middle()), () => _ = Home(), "Link", "복구냥 처음 화면으로");
+        var logo = Ui.Press(Ui.Row(Mascot.View(34).At(r: 10), Ui.Say("복구냥", 18, bold: true).Middle()), () => _ = Home(), "Link", "복구냥 처음 화면으로");
         _shelf = Ui.Press("작업 목록", () => Go(new ShelfPage(this)), "Link").Id("Shelf");
         var right = Ui.Row(_shelf, Ui.Press("배움터", () => Go(new LearnPage(this)), "Link").Id("Learn"), Ui.Press("설정", () => Go(new SettingsPage(this)), "Link").Id("Settings"), Ui.Press("도움말", () => Go(new HelpPage(this)), "Link").Id("Help")).Middle();
         var bar = new Border
@@ -90,17 +89,6 @@ public sealed class Shell : Window
         Content = Ui.Grid("*", "*", _main, _over);
         PreviewKeyDown += Keys;
         Go(new HomePage(this));
-    }
-
-    static ImageSource IconImage()
-    {
-        var v = new DrawingVisual();
-        using (var c = v.RenderOpen())
-            c.DrawImage(Mascot.Image, new Rect(0, 0, 64, 64));
-        var b = new System.Windows.Media.Imaging.RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
-        b.Render(v);
-        b.Freeze();
-        return b;
     }
 
     void Keys(object s, KeyEventArgs e)
