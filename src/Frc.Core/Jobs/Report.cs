@@ -19,19 +19,39 @@ public static class JobReport
     {
         string stamp = now.ToString("yyyy-MM-dd HHmm", CultureInfo.InvariantCulture);
         string html = Html(plan, store, r, now, expert), csv = Csv(r);
+        var made = new List<string>();
         string Put(string name, string text)
         {
             var (s, rel) = root.CreateUnique(name);
+            string full = Path.Combine(root.Path, rel);
+            made.Add(full);
             using (s)
             {
                 s.Write(Encoding.UTF8.GetPreamble());
                 s.Write(Encoding.UTF8.GetBytes(text));
             }
 
-            return Path.Combine(root.Path, rel);
+            return full;
         }
 
-        return (Put($"복구 보고서 {stamp}.html", html), Put($"복구 목록 {stamp}.csv", csv));
+        try
+        {
+            return (Put($"복구 보고서 {stamp}.html", html), Put($"복구 목록 {stamp}.csv", csv));
+        }
+        catch
+        {
+            // 둘 다 쓰지 못했으면 반쪽을 남기지 않는다. 남기면 다시 만들 때 "(2)" 사본이 생긴다. 방금 새로 만든 파일만 지운다.
+            foreach (var f in made)
+                try
+                {
+                    File.Delete(f);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+
+            throw;
+        }
     }
 
     internal static string Csv(SaveResult r)

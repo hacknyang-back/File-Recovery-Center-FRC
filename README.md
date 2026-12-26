@@ -4,7 +4,7 @@
   <p><strong>File Recovery Center</strong></p>
   <p>USB, SD카드, 외장하드에서 지운 파일을 되찾고, 되찾은 내용이 정말 맞는지까지 확인하는 Windows 무료 복구 프로그램</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.2-1F9E8F" alt="버전 0.1.2">
+    <img src="https://img.shields.io/badge/version-0.1.3-1F9E8F" alt="버전 0.1.3">
     <img src="https://img.shields.io/badge/Windows-10_%2F_11-0078D4" alt="Windows 10 / 11">
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">

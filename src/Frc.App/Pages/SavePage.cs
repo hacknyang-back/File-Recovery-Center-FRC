@@ -15,7 +15,7 @@ public sealed class SavePage : Page
     {
         Focusable = false
     };
-    bool _folders = true, _names = true, _apart, _once, _saving;
+    bool _folders = true, _names = true, _apart, _once, _saving, _reporting;
     string? _custom;
     string? _folder;
     long _bytes;
@@ -138,7 +138,6 @@ public sealed class SavePage : Page
                 _stop?.Cancel();
         }).Id("StopSave").Left()));
         SaveResult r;
-        (string Html, string Csv)? report = null;
         try
         {
             var ids = await Task.Run(() => _job.Queries.SelectedIds());
@@ -148,18 +147,12 @@ public sealed class SavePage : Page
                 line.Text = $"{Text.Count(p.Done)} / {Text.Count(p.Total)}개, {Text.Size(p.Bytes)} / {Text.Size(p.TotalBytes)}{(p.Failed > 0 ? $", 저장하지 못함 {Text.Count(p.Failed)}개" : "")}";
                 now.Text = JobReport.SafeText(p.Current);
             }), stop.Token);
-            if (Directory.Exists(r.Folder))
-                report = await Task.Run(() =>
-                {
-                    using var root = new SafeRoot(_job.Ws.Guard, r.Folder);
-                    return JobReport.Write(root, _job.Plan, _job.Store, r, DateTime.Now, Host.Settings.Expert);
-                });
         }
         catch (Exception) when (!ReferenceEquals(Host.Job, _job))
         {
             return; // 저장을 멈추고 작업을 닫았다
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or Native.SqliteException)
+        catch (Exception e) when (Expected(e))
         {
             _saving = false;
             _stop = null;
@@ -168,13 +161,47 @@ public sealed class SavePage : Page
             return;
         }
 
+        var (report, problem) = await Report(r);
         _saving = false;
         _stop = null;
         if (!ReferenceEquals(Host.Job, _job))
             return;
-        Done(r, report?.Html);
+        Done(r, report, problem);
         if (!ReferenceEquals(Shell.Current, this))
-            Shell.Tell(Titles(r.End), r.Message ?? $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.{(r.Failed > 0 ? $" 저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : "")}", r.Folder);
+            Shell.Tell(Titles(r.End), (r.Message ?? $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.{(r.Failed > 0 ? $" 저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : "")}") + (problem is null ? "" : " 작업 보고서는 만들지 못했습니다."), r.Folder);
+    }
+
+    static bool Expected(Exception e) => e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or Native.SqliteException;
+
+    /// <summary>보고서 오류는 저장 오류와 따로 말한다. 보고서만 실패해도 저장한 파일은 그대로 있다.</summary>
+    async Task<(string? Html, string? Problem)> Report(SaveResult r)
+    {
+        if (!Directory.Exists(r.Folder))
+            return (null, null);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                using var root = new SafeRoot(_job.Ws.Guard, r.Folder);
+                return ((string?)JobReport.Write(root, _job.Plan, _job.Store, r, DateTime.Now, Host.Settings.Expert).Html, (string?)null);
+            });
+        }
+        catch (Exception e) when (Expected(e) || !ReferenceEquals(Host.Job, _job))
+        {
+            return (null, e.Message);
+        }
+    }
+
+    /// <summary>파일은 다시 저장하지 않고 보고서만 만든다. 사본이 생기지 않는다.</summary>
+    async void RetryReport(SaveResult r)
+    {
+        if (_reporting)
+            return;
+        _reporting = true;
+        var (report, problem) = await Report(r);
+        _reporting = false;
+        if (ReferenceEquals(Host.Job, _job))
+            Done(r, report, problem);
     }
 
     static string Titles(SaveEnd end) => end switch
@@ -186,7 +213,7 @@ public sealed class SavePage : Page
         _ => "저장 위치가 바뀌어 다시 확인이 필요합니다"
     };
 
-    void Done(SaveResult r, string? report)
+    void Done(SaveResult r, string? report, string? problem)
     {
         string title = Titles(r.End);
         var col = Body(Ui.Grid("", "* a", Ui.Title(title), Mascot.View(72).Cell(0, 1)).At(b: 10));
@@ -196,6 +223,12 @@ public sealed class SavePage : Page
         col.Children.Add(Ui.Card(Ui.Col(counts.At(b: 8), Ui.Say($"저장하지 못함 {Text.Count(r.Failed)}개, 이름을 바꿔 저장 {Text.Count(r.Renamed)}개{(r.Skipped > 0 ? $", 내용이 같아 건너뜀 {Text.Count(r.Skipped)}개" : "")}, 걸린 시간 {Text.Took(r.Took)}", 14, "Sub"), Ui.Say(r.Folder, 13, "Sub").At(t: 4))).At(b: 12));
         if (r.Message is not null)
             col.Children.Add(Ui.Note(r.Message, "Suspect").At(b: 10));
+        if (problem is not null)
+        {
+            string what = r.Items.Any(i => i.Relative is not null) ? "파일은 저장했습니다. 작업 보고서만 만들지 못했습니다" : "작업 보고서를 만들지 못했습니다";
+            col.Children.Add(Ui.Note($"{what}: {problem}", "Suspect").At(b: 8));
+            col.Children.Add(Ui.Press("보고서만 다시 만들기", () => RetryReport(r)).Id("RetryReport").Left().At(b: 14));
+        }
         col.Children.Add(Ui.Note("\"검사 통과\"는 검사에서 문제를 찾지 못했다는 뜻이며, 지워지기 전과 완전히 같다는 보장은 아닙니다. 중요한 파일은 직접 열어 확인해 주세요.").At(b: 10));
         if (r.Risky > 0)
             col.Children.Add(Ui.Note($"저장한 파일 중 실행 파일이 {r.Risky}개 있습니다. 출처를 모르는 실행 파일은 열기 전에 백신으로 검사해 주세요.", "Suspect").At(b: 10));
