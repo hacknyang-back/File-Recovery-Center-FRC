@@ -1,0 +1,28 @@
+# 시험을 GitHub의 일회용 Windows에서 돌린다.
+# 시험 가운데 장치 정보를 조회하는 것이 있어, 개발하는 PC의 디스크를 건드리지 않으려고 여기서 돌린다.
+name: tests
+on:
+  push:
+    branches: [main, 'fix/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # 날짜가 붙은 FFmpeg 빌드는 원래 주소에서 지워지므로, 지난 릴리스에 올려 둔 같은 파일을 쓴다. 해시는 get-engines.ps1이 확인한다.
+      - name: 엔진 받기
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.2 -R ${{ github.repository }} -p "ffmpeg*" -D $env:RUNNER_TEMP\ff
+          .\tools\get-engines.ps1 -Ffmpeg (Get-ChildItem $env:RUNNER_TEMP\ff\ffmpeg*.zip).FullName
+      - name: 시험
+        run: dotnet test tests/Frc.Tests -c Release --logger "console;verbosity=normal"

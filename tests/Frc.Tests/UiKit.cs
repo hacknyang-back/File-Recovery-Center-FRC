@@ -55,14 +55,14 @@ static class Ui0
         }
     }).Task.Unwrap();
     /// <summary>가짜 장치 목록으로 만든 창. C: 하나만 진짜 경로를 쓰고, 나머지 드라이브는 이름뿐이다.</summary>
-    public static Shell Open(Temp t, IReadOnlyList<DiskInfo>? extra = null, double w = 1280, double h = 800)
+    public static Shell Open(Temp t, IReadOnlyList<DiskInfo>? extra = null, double w = 1280, double h = 800, Func<string, bool>? unwritable = null)
     {
         var devices = new FakeDevices([Fakes.System(), .. extra ?? []]);
         var locator = new FakeLocator(p =>
         {
             string root = Path.GetPathRoot(p)!.ToUpperInvariant();
             var d = devices.Disks.FirstOrDefault(d => d.Volumes.Any(v => v.Letter == root));
-            return d is null ? new Place(PlaceKind.Unknown, [], p, null) : FakeLocator.On(d.Number, p, d.Volumes.First(v => v.Letter == root).FileSystem ?? "NTFS");
+            return d is null || unwritable?.Invoke(p) == true ? new Place(PlaceKind.Unknown, [], p, null) : FakeLocator.On(d.Number, p, d.Volumes.First(v => v.Letter == root).FileSystem ?? "NTFS");
         });
         var s = new Settings
         {

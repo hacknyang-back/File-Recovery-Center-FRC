@@ -49,6 +49,36 @@ public class ReviewUiTests
         Assert.Equal(SaveEnd.Completed, (await saving).End);
     });
     [EngineFact]
+    public Task 파일은_저장하고_보고서만_실패하면_나눠서_말하고_다시_만들어도_사본이_없다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        bool broken = true;
+        // 목록(.csv)만 쓸 수 없게 한다. 보고서(.html)를 먼저 쓰므로 반쪽만 남는 경우다.
+        var s = Ui0.Open(t, unwritable: p => broken && p.EndsWith(".csv", StringComparison.OrdinalIgnoreCase));
+        await Practised(s, t);
+        var save = new SavePage(s, new ResultPage(s));
+        s.Go(save);
+        await Ui0.Until(() => Ui0.Find(s, "StartSave") is not null, "저장 화면");
+        save.Pick(t["out"]);
+        save.Start();
+        await Ui0.Until(() => s.DialogOpen || Ui0.Words(s).Contains("저장을 마쳤습니다"), "저장 끝", 30);
+        Assert.False(s.DialogOpen, Ui0.Words(s)); // "저장하지 못했습니다" 창이 아니어야 한다
+        Assert.Contains("파일은 저장했습니다", Ui0.Words(s));
+        Assert.Contains("작업 보고서만 만들지 못했습니다", Ui0.Words(s));
+        string[] Saved() => [.. Directory.GetFiles(t["out"], "*", SearchOption.AllDirectories).Order()];
+        var files = Saved();
+        Assert.NotEmpty(files);
+        Assert.DoesNotContain(files, f => Path.GetFileName(f).StartsWith("복구 ", StringComparison.Ordinal)); // 반쪽 보고서가 남지 않는다
+        broken = false;
+        await Ui0.Click(s, "RetryReport");
+        await Ui0.Until(() => Ui0.Find(s, "OpenReport") is not null, "다시 만든 보고서", 30);
+        var after = Saved();
+        Assert.Equal(files.Length + 2, after.Length);
+        Assert.Subset(after.ToHashSet(), files.ToHashSet());
+        Assert.DoesNotContain(after, f => f.Contains("(2)"));
+        Assert.DoesNotContain("만들지 못했습니다", Ui0.Words(s));
+    });
+    [EngineFact]
     public Task 다른_화면에_있을_때_저장이_끝나면_알려_준다() => Ui0.Run(async () =>
     {
         using var t = new Temp();
