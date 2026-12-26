@@ -130,6 +130,29 @@ static class Ui0
         await Idle();
     }
 
+    /// <summary>화면에서 아무도 잡지 않은 예외를 모은다. 진짜 프로그램에서는 "예상하지 못한 문제" 창이 된다.</summary>
+    public static async Task<List<Exception>> Unhandled(Func<Task> f)
+    {
+        var all = new List<Exception>();
+        void On(object _, DispatcherUnhandledExceptionEventArgs e)
+        {
+            all.Add(e.Exception);
+            e.Handled = true;
+        }
+
+        Application.Current.DispatcherUnhandledException += On;
+        try
+        {
+            await f();
+        }
+        finally
+        {
+            Application.Current.DispatcherUnhandledException -= On;
+        }
+
+        return all;
+    }
+
     public static string Words(DependencyObject o) => string.Join("\n", All<TextBlock>(o).Where(t => t.IsVisible).Select(t => t.Text));
     public static void Key(UIElement e, System.Windows.Input.Key k) => e.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(e)!, 0, k) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
     public static async Task Shot(Shell s, string path)

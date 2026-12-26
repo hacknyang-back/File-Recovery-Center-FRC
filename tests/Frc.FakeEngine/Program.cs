@@ -70,6 +70,12 @@ switch (what)
         return 2;
 }
 
+/// <summary>남이 심어 둔 시작 훅을 흉내 낸다. .NET은 DOTNET_STARTUP_HOOKS에 적힌 DLL의 이 함수를 Main보다 먼저 부른다.</summary>
+class StartupHook
+{
+    public static void Initialize() => File.WriteAllText(Environment.GetEnvironmentVariable("FRC_TEST_HOOK")!, "실렸음");
+}
+
 partial class Program
 {
     [DllImport("kernel32.dll")]

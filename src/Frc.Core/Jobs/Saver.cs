@@ -14,7 +14,7 @@ public enum SaveEnd
     SourceLost
 }
 
-public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs);
+public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs, bool Unmarked = false);
 public sealed record SaveProgress(int Done, int Total, long Bytes, long TotalBytes, string Current, int Failed);
 public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedItem> Items, TimeSpan Took, string? Message)
 {
@@ -22,6 +22,8 @@ public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedI
     public int Failed => Items.Count(i => i.Problem is not null);
     public int Renamed => Items.Count(i => i.Relative is not null && i.Renamed);
     public int Risky => Items.Count(i => i.Relative is not null && i.Risky);
+    /// <summary>실행될 수 있는데 "인터넷에서 온 파일" 표시를 붙이지 못한 파일 수.</summary>
+    public int Unmarked => Items.Count(i => i.Relative is not null && i.Unmarked);
     public int Skipped => Items.Count(i => i.SameAs is not null);
     public long Bytes => Items.Where(i => i.Relative is not null).Sum(i => i.Size);
 }
@@ -33,6 +35,8 @@ public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedI
 public sealed class Saver(Extractor extractor, Workspace ws)
 {
     public const string SuspectFolderName = "_손상 의심", NamelessFolder = "이름 없는 파일", Temporary = ".복구중";
+    /// <summary>표시를 붙이는 손. 붙였으면 참. FAT32와 exFAT처럼 붙일 수 없는 디스크를 시험에서 흉내 낼 때만 바꾼다.</summary>
+    internal Func<string, bool> Mark { get; init; } = MarkOfWeb;
     /// <summary>이름을 잃은 파일에 붙이는 제안 이름. 촬영 날짜와 카메라를 알면 쓰고, 모르면 종류와 번호만 쓴다.</summary>
     public static string SuggestedName(Candidate c)
     {
@@ -162,7 +166,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 string full = Path.Combine(folder, rel);
                 bool risky = SafeNames.IsRisky(rel);
                 if (risky)
-                    MarkOfWeb(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
+                    Mark(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
                 if (c.Modified is { } when && when.Year is > 1980 and < 2100)
                     try
                     {
@@ -295,14 +299,16 @@ public sealed class Saver(Extractor extractor, Workspace ws)
     }
 
     /// <summary>실행될 수 있는 파일에는 Windows의 "인터넷에서 받은 파일" 표시를 붙여 열 때 한 번 더 묻게 한다. 내용은 바뀌지 않는다.</summary>
-    static void MarkOfWeb(string full)
+    static bool MarkOfWeb(string full)
     {
         try
         {
             File.WriteAllText(full + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
+            return false;
         }
     }
 

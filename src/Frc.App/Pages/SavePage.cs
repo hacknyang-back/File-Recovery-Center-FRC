@@ -215,7 +215,7 @@ public sealed class SavePage : Page
         _ => "저장 위치가 바뀌어 다시 확인이 필요합니다"
     };
 
-    void Done(SaveResult r, string? report, string? problem)
+    internal void Done(SaveResult r, string? report, string? problem)
     {
         string title = Titles(r.End);
         var col = Body(Ui.Grid("", "* a", Ui.Title(title), Mascot.View(72).Cell(0, 1)).At(b: 10));
