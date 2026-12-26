@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using HackNyang.Frc.Check;
 using HackNyang.Frc.Engines;
 using HackNyang.Frc.Media;
+using HackNyang.Frc.Native;
 using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
@@ -454,8 +455,16 @@ public sealed class RecoveryJob : IAsyncDisposable
             Store.Set("saved_all", null);
             var r = await Task.Run(() => new Saver(Extractor, Ws).SaveAsync(folder, ids, o, p, stop.Token), CancellationToken.None).ConfigureAwait(false);
             Touch();
-            if (r.End == SaveEnd.Completed && r.Failed == 0)
-                Store.Set("saved_all", "1");
+            try
+            {
+                if (r.End == SaveEnd.Completed && r.Failed == 0)
+                    Store.Set("saved_all", "1");
+            }
+            catch (SqliteException)
+            {
+                return r.WithNote(Saver.NotNoted); // 표시가 없으면 임시 파일 지우기를 권하지 않을 뿐이다. 파일은 저장돼 있다
+            }
+
             return r;
         }
         finally

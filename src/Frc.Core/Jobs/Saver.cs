@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using HackNyang.Frc.Native;
 using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
@@ -24,7 +25,10 @@ public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedI
     public int Risky => Items.Count(i => i.Relative is not null && i.Risky);
     /// <summary>실행될 수 있는데 "인터넷에서 온 파일" 표시를 붙이지 못한 파일 수.</summary>
     public int Unmarked => Items.Count(i => i.Relative is not null && i.Unmarked);
+    /// <summary>화면과 보고서에 똑같이 적는 말. 모두 붙였으면 없다.</summary>
+    public string? UnmarkedNote => Unmarked == 0 ? null : $"실행 파일 {Text.Count(Unmarked)}개에는 \"인터넷에서 온 파일\" 표시를 붙이지 못했습니다. FAT32나 exFAT으로 포맷한 디스크에는 이 표시를 적을 자리가 없습니다. 열 때 Windows가 한 번 더 묻지 않으니 먼저 백신으로 검사해 주세요.";
     public int Skipped => Items.Count(i => i.SameAs is not null);
+    internal SaveResult WithNote(string s) => Message?.Contains(s) == true ? this : this with { Message = Message is null ? s : Message + " " + s };
     public long Bytes => Items.Where(i => i.Relative is not null).Sum(i => i.Size);
 }
 
@@ -34,6 +38,8 @@ public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedI
 /// </summary>
 public sealed class Saver(Extractor extractor, Workspace ws)
 {
+    /// <summary>파일은 저장했는데 작업 폴더의 기록에 적지 못했을 때 덧붙이는 말.</summary>
+    internal const string NotNoted = "저장한 파일은 그대로 있습니다. 작업 기록에만 적지 못해서, 찾은 파일 목록에 \"저장함\" 표시가 빠질 수 있습니다.";
     public const string SuspectFolderName = "_손상 의심", NamelessFolder = "이름 없는 파일", Temporary = ".복구중";
     /// <summary>표시를 붙이는 손. 붙였으면 참. FAT32와 exFAT처럼 붙일 수 없는 디스크를 시험에서 흉내 낼 때만 바꾼다.</summary>
     internal Func<string, bool> Mark { get; init; } = MarkOfWeb;
@@ -74,7 +80,20 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             all.AddRange(ws.Store.Many(part));
         long total = all.Sum(c => c.Size), done = 0;
         int failed = 0;
-        bool lost = false;
+        bool lost = false, noted = true;
+        // 파일은 이미 제자리에 있다. 작업 기록에 적지 못한 것 때문에 저장하지 못했다고 말하지 않는다.
+        void Note(Action write)
+        {
+            try
+            {
+                write();
+            }
+            catch (SqliteException)
+            {
+                noted = false;
+            }
+        }
+
         using var root = new SafeRoot(ws.Guard, folder);
         bool around = ws.IsBelow(folder);
         bool fat = ws.Guard.Check(folder).Place.FileSystem is "FAT32" or "FAT";
@@ -164,9 +183,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 string rel = Publish(root, temp, want);
                 temp = null;
                 string full = Path.Combine(folder, rel);
-                bool risky = SafeNames.IsRisky(rel);
-                if (risky)
-                    Mark(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
+                bool risky = SafeNames.IsRisky(rel), unmarked = risky && !Mark(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
                 if (c.Modified is { } when && when.Year is > 1980 and < 2100)
                     try
                     {
@@ -177,9 +194,9 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                     }
 
                 seen.TryAdd(sha, rel);
-                ws.Store.SetSaved(c.Id, full);
+                Note(() => ws.Store.SetSaved(c.Id, full));
                 string planned = c.NameState == NameState.None ? Path.GetFileName(rel) : c.Name;
-                items.Add(new SavedItem(c.Id, c.Name, c.Folder, got.Size, state, reason, rel, sha, Path.GetFileName(rel) != planned, risky, null, null));
+                items.Add(new SavedItem(c.Id, c.Name, c.Folder, got.Size, state, reason, rel, sha, Path.GetFileName(rel) != planned, risky, null, null, unmarked));
                 done = before + c.Size;
             }
             catch (OperationCanceledException)
@@ -205,7 +222,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 lost = true; // 작업 폴더에 이미 꺼내 둔 파일은 저장할 수 있으므로 멈추지 않는다
                 Fail(SourceReader.LostMessage);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
             {
                 Fail("저장하지 못했습니다. " + e.Message.Split('\n')[0]);
             }
@@ -229,8 +246,9 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         }
 
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));
-        ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}");
-        return new SaveResult(end, folder, items, clock.Elapsed, message);
+        Note(() => ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}"));
+        var r = new SaveResult(end, folder, items, clock.Elapsed, message);
+        return noted || r.Items.All(i => i.Relative is null) ? r : r.WithNote(NotNoted);
     }
 
     /// <summary>

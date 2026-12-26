@@ -12,7 +12,7 @@ namespace HackNyang.Frc.Tests;
 public class AuditTests
 {
     /// <summary>작업 기록에 적는 일을 다른 연결의 방아쇠로 막는다. 작업 폴더의 디스크가 가득 찬 것과 같은 자리에서 실패한다.</summary>
-    static void Refuse(string jobFolder, params string[] triggers)
+    internal static void Refuse(string jobFolder, params string[] triggers)
     {
         using var db = new Sqlite(Path.Combine(jobFolder, "job.db"));
         foreach (string t in triggers)
@@ -185,5 +185,17 @@ public class AuditUiTests
         save.Done(new SaveResult(SaveEnd.Completed, t["out"], [Exe(true)], TimeSpan.Zero, null), null, null);
         await Ui0.Idle();
         Assert.Contains("표시를 붙이지 못했습니다", Ui0.Words(s));
+    });
+    [EngineFact]
+    public Task 결과를_보여_줄_때_작업_기록을_읽지_못해도_저장_결과가_나온다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        var s = Ui0.Open(t);
+        var (save, job) = await Page(s, t);
+        AuditTests.Refuse(job.Ws.Path, "ALTER TABLE job RENAME TO gone"); // 작업 폴더의 디스크가 빠진 것처럼 읽기가 실패한다
+        save.Done(new SaveResult(SaveEnd.Completed, t["out"], [], TimeSpan.Zero, null), null, null);
+        await Ui0.Idle();
+        Assert.Contains("저장을 마쳤습니다", Ui0.Words(s));
+        AuditTests.Refuse(job.Ws.Path, "ALTER TABLE gone RENAME TO job");
     });
 }

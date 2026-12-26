@@ -98,7 +98,7 @@ public static class JobReport
         Row("저장한 곳", r.Folder);
         Row("걸린 시간", Text.Took(r.Took));
         b.Append("</table>");
-        b.Append($"<h2>결과</h2><p>검사 통과 {r.Saved(Shown.Passed)}개, 손상 의심 {r.Saved(Shown.Suspect)}개, 확인 못 함 {r.Saved(Shown.Unknown)}개를 저장했습니다. 저장하지 못한 파일은 {r.Failed}개입니다.{(r.Skipped > 0 ? $" 내용이 같아 건너뛴 파일은 {r.Skipped}개입니다." : "")}</p>{(r.Message is null ? "" : $"<p>{H(r.Message)}</p>")}");
+        b.Append($"<h2>결과</h2><p>검사 통과 {r.Saved(Shown.Passed)}개, 손상 의심 {r.Saved(Shown.Suspect)}개, 확인 못 함 {r.Saved(Shown.Unknown)}개를 저장했습니다. 저장하지 못한 파일은 {r.Failed}개입니다.{(r.Skipped > 0 ? $" 내용이 같아 건너뛴 파일은 {r.Skipped}개입니다." : "")}</p>{(r.Message is null ? "" : $"<p>{H(r.Message)}</p>")}{(r.UnmarkedNote is { } u ? $"<p>{H(u)}</p>" : "")}");
         b.Append("<p class=note>\"검사 통과\"는 검사에서 문제를 찾지 못했다는 뜻이며, 지워지기 전과 완전히 같다는 보장은 아닙니다. 중요한 파일은 직접 열어 확인해 주세요.</p>");
         b.Append("<h2>파일</h2><table><tr><th>상태</th><th>저장한 이름</th><th>원래 위치</th><th>크기</th><th>설명</th></tr>");
         foreach (var i in r.Items.Take(MaxRows))

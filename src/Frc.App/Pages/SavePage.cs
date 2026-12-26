@@ -22,14 +22,14 @@ public sealed class SavePage : Page
     long _bytes;
     (long Count, long Bytes, long Suspect, long Unknown, long Groups) _s;
     bool _large;
-    readonly TextBlock _where = Ui.Say("", 15), _why = Ui.Say("", 14);
-    readonly Button _go;
+    // 고르는 화면을 그릴 때마다 새로 만든다. 한 번 화면에 붙인 것은 다른 자리에 다시 붙일 수 없다.
+    TextBlock _where = null!, _why = null!;
+    Button _go = null!;
     CancellationTokenSource? _stop;
     public SavePage(Shell shell, ResultPage back) : base(shell)
     {
         _back = back;
         _job = Host.Job!;
-        _go = Ui.Press("저장 시작", Start, "Primary").Id("StartSave");
         Content = _area;
     }
 
@@ -46,6 +46,9 @@ public sealed class SavePage : Page
 
     void Options()
     {
+        _where = Ui.Say("", 15);
+        _why = Ui.Say("", 14);
+        _go = Ui.Press("저장 시작", Start, "Primary").Id("StartSave");
         var col = Body(Ui.Title($"{Text.Count(_s.Count)}개 파일({Text.Size(_s.Bytes)})을 어디에 저장할까요?").At(b: 18), Ui.Head("저장 위치").At(b: 8), Ui.Card(Ui.Grid("", "* a", Ui.Col(_where, _why.At(t: 6)), Ui.Press("바꾸기", Change, name: "저장 위치 바꾸기").Id("ChangeSave").Middle().Cell(0, 1))).At(b: 18), Ui.Tick("원래 폴더 구조대로 저장", _folders, v => _folders = v).At(b: 6), Ui.Tick("이름 없는 파일은 \"촬영 날짜_카메라_번호\"로 저장", _names, v => _names = v).At(b: 6), Ui.Tick("손상 의심 파일은 별도 폴더(_손상 의심)에 모으기", _apart, v => _apart = v).At(b: 6), Ui.Tick("내용이 같은 파일은 한 번만 저장", _once, v => _once = v).At(b: 14));
         if (_s.Suspect > 0)
             col.Children.Add(Ui.Note($"선택한 파일 중 {Text.Count(_s.Suspect)}개는 손상 의심입니다. 저장은 되지만 열리지 않거나 일부가 깨져 있을 수 있습니다.", "Suspect").At(b: 10));
@@ -235,6 +238,8 @@ public sealed class SavePage : Page
         col.Children.Add(Ui.Note("\"검사 통과\"는 검사에서 문제를 찾지 못했다는 뜻이며, 지워지기 전과 완전히 같다는 보장은 아닙니다. 중요한 파일은 직접 열어 확인해 주세요.").At(b: 10));
         if (r.Risky > 0)
             col.Children.Add(Ui.Note($"저장한 파일 중 실행 파일이 {r.Risky}개 있습니다. 출처를 모르는 실행 파일은 열기 전에 백신으로 검사해 주세요.", "Suspect").At(b: 10));
+        if (r.UnmarkedNote is { } unmarked)
+            col.Children.Add(Ui.Note(unmarked, "Suspect").At(b: 10));
         if (r.Failed > 0)
         {
             var bad = Ui.Col();
