@@ -16,6 +16,7 @@ public sealed class SavePage : Page
         Focusable = false
     };
     bool _folders = true, _names = true, _apart, _once, _saving, _reporting;
+    bool? _tidy; // 결과 화면에서 고른 작업 파일 정리 방법. 화면을 다시 그려도 그대로 둔다
     string? _custom;
     string? _folder;
     long _bytes;
@@ -122,6 +123,7 @@ public sealed class SavePage : Page
         if (_folder is null || _saving)
             return;
         _saving = true;
+        _tidy = null;
         using var stop = _stop = new CancellationTokenSource();
         var bar = new ProgressBar
         {
@@ -177,7 +179,7 @@ public sealed class SavePage : Page
     async Task<(string? Html, string? Problem)> Report(SaveResult r)
     {
         if (!Directory.Exists(r.Folder))
-            return (null, null);
+            return (null, "저장한 폴더를 찾을 수 없습니다. 저장 장치가 연결돼 있는지 확인해 주세요.");
         try
         {
             return await Task.Run(() =>
@@ -225,7 +227,8 @@ public sealed class SavePage : Page
             col.Children.Add(Ui.Note(r.Message, "Suspect").At(b: 10));
         if (problem is not null)
         {
-            string what = r.Items.Any(i => i.Relative is not null) ? "파일은 저장했습니다. 작업 보고서만 만들지 못했습니다" : "작업 보고서를 만들지 못했습니다";
+            int saved = r.Items.Count(i => i.Relative is not null);
+            string what = saved == 0 ? "작업 보고서를 만들지 못했습니다" : r.End == SaveEnd.Completed && r.Failed == 0 ? "파일은 저장했습니다. 작업 보고서만 만들지 못했습니다" : $"파일 {Text.Count(saved)}개는 저장했지만 작업 보고서를 만들지 못했습니다";
             col.Children.Add(Ui.Note($"{what}: {problem}", "Suspect").At(b: 8));
             col.Children.Add(Ui.Press("보고서만 다시 만들기", () => RetryReport(r)).Id("RetryReport").Left().At(b: 14));
         }
@@ -242,7 +245,7 @@ public sealed class SavePage : Page
 
         // 복구한 파일은 열지 않는다. 폴더와, 복구냥이 직접 만든 보고서만 연다.
         col.Children.Add(Ui.Wrap(Ui.Press("저장한 폴더 열기", () => Open("explorer.exe", r.Folder), "Primary").Id("OpenFolder").At(r: 10), report is null ? null : Ui.Press("작업 보고서 보기", () => Open(report)).Id("OpenReport").At(r: 10), Ui.Press("더 찾기", () => Shell.Go(_back)).Id("More")).At(b: 22));
-        bool drop = _job.SuggestDelete && _job.Phase == JobPhase.Idle;
+        bool drop = _tidy ?? (_job.SuggestDelete && _job.Phase == JobPhase.Idle);
         long size = 0;
         try
         {
@@ -253,7 +256,7 @@ public sealed class SavePage : Page
         }
 
         col.Children.Add(Ui.Head("작업 파일 정리").At(b: 8));
-        var tidy = Ui.Wrap(Ui.Choice(Ui.Say($"임시 파일 삭제 ({Text.Size(size)} 확보)"), "tidy", drop, _ => drop = true, "임시 파일 삭제").At(r: 10, b: 8), Ui.Choice(Ui.Say("나중에 다시 열 수 있게 보관"), "tidy", !drop, _ => drop = false, "나중에 다시 열 수 있게 보관").At(b: 8));
+        var tidy = Ui.Wrap(Ui.Choice(Ui.Say($"임시 파일 삭제 ({Text.Size(size)} 확보)"), "tidy", drop, _ => _tidy = drop = true, "임시 파일 삭제").At(r: 10, b: 8), Ui.Choice(Ui.Say("나중에 다시 열 수 있게 보관"), "tidy", !drop, _ => _tidy = drop = false, "나중에 다시 열 수 있게 보관").At(b: 8));
         col.Children.Add(tidy);
         col.Children.Add(Ui.Press("마침", async () =>
         {
