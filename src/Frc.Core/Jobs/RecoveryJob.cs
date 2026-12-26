@@ -474,7 +474,20 @@ public sealed class RecoveryJob : IAsyncDisposable
     }
 
     /// <summary>작업 정리의 기본값. 검색이 다 끝났고 고른 파일을 모두 저장했을 때만 지우기를 권한다.</summary>
-    public bool SuggestDelete => Store.Get("saved_all") == "1" && (Store.Get("deep_end") is null or "Completed");
+    public bool SuggestDelete
+    {
+        get
+        {
+            try
+            {
+                return Store.Get("saved_all") == "1" && (Store.Get("deep_end") is null or "Completed");
+            }
+            catch (SqliteException)
+            {
+                return false; // 다 저장했는지 알 수 없으면 권하지 않는다. 저장 결과를 보여 주는 일까지 막지 않는다
+            }
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
