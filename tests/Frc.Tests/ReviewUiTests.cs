@@ -69,6 +69,14 @@ public class ReviewUiTests
         var files = Saved();
         Assert.NotEmpty(files);
         Assert.DoesNotContain(files, f => Path.GetFileName(f).StartsWith("복구 ", StringComparison.Ordinal)); // 반쪽 보고서가 남지 않는다
+        // 정리 방법을 바꿔 두고, 저장한 폴더가 사라진 채로 다시 만들기를 누른다(장치를 뺀 경우).
+        bool Keep(RadioButton r) => System.Windows.Automation.AutomationProperties.GetName(r) == "나중에 다시 열 수 있게 보관";
+        Ui0.All<RadioButton>(s).Single(Keep).IsChecked = true;
+        Directory.Move(t["out"], t["뺀 장치"]);
+        await Ui0.Click(s, "RetryReport");
+        await Ui0.Until(() => Ui0.Words(s).Contains("저장한 폴더를 찾을 수 없습니다"), "폴더 없음 안내", 30);
+        Assert.NotNull(Ui0.Find(s, "RetryReport")); // 다시 할 수 있어야 한다
+        Directory.Move(t["뺀 장치"], t["out"]);
         broken = false;
         await Ui0.Click(s, "RetryReport");
         await Ui0.Until(() => Ui0.Find(s, "OpenReport") is not null, "다시 만든 보고서", 30);
@@ -77,6 +85,25 @@ public class ReviewUiTests
         Assert.Subset(after.ToHashSet(), files.ToHashSet());
         Assert.DoesNotContain(after, f => f.Contains("(2)"));
         Assert.DoesNotContain("만들지 못했습니다", Ui0.Words(s));
+        Assert.True(Ui0.All<RadioButton>(s).Single(Keep).IsChecked); // 고른 것이 그대로다
+    });
+    [EngineFact]
+    public Task 일부만_저장하고_보고서가_실패하면_다_저장했다고_하지_않는다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        string folder = t["out"];
+        // 파일 하나가 제자리에 놓인 뒤부터는 쓸 수 없는 곳으로 판정한다.
+        bool OneSaved() => Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Any(f => !Path.GetFileName(f).StartsWith('~'));
+        var s = Ui0.Open(t, unwritable: p => OneSaved());
+        await Practised(s, t);
+        var save = new SavePage(s, new ResultPage(s));
+        s.Go(save);
+        await Ui0.Until(() => Ui0.Find(s, "StartSave") is not null, "저장 화면");
+        save.Pick(folder);
+        save.Start();
+        await Ui0.Until(() => Ui0.Words(s).Contains("작업 보고서"), "저장 끝", 30);
+        Assert.Contains("파일 1개는 저장했지만 작업 보고서를 만들지 못했습니다", Ui0.Words(s));
+        Assert.DoesNotContain("작업 보고서만", Ui0.Words(s));
     });
     [EngineFact]
     public Task 다른_화면에_있을_때_저장이_끝나면_알려_준다() => Ui0.Run(async () =>
