@@ -59,31 +59,21 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         long found = 0;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         using var finished = new CancellationTokenSource();
-        var watch = Task.Run(async () =>
+        var watch = Task.Run(() => Watch(TimeSpan.FromMilliseconds(700), () =>
         {
-            var tick = new PeriodicTimer(TimeSpan.FromMilliseconds(700));
-            try
+            found += book.Publish();
+            if (WriteGuard.FreeSpace(ws.Path) is long free && free < Reserve)
             {
-                while (await tick.WaitForNextTickAsync(finished.Token).ConfigureAwait(false))
-                {
-                    found += book.Publish();
-                    if (WriteGuard.FreeSpace(ws.Path) is long free && free < Reserve)
-                    {
-                        space = true;
-                        stop.Cancel();
-                    }
+                space = true;
+                stop.Cancel();
+            }
 
-                    string text;
-                    lock (screen)
-                        text = screen.Text();
-                    if (Parse(text) is { } p)
-                        progress?.Report(p with { Found = found, StageBytes = book.Bytes });
-                }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }, CancellationToken.None);
+            string text;
+            lock (screen)
+                text = screen.Text();
+            if (Parse(text) is { } p)
+                progress?.Report(p with { Found = found, StageBytes = book.Bytes });
+        }, stop, finished.Token), CancellationToken.None);
         EngineResult r;
         try
         {
@@ -121,6 +111,20 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         };
         ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 결과 {found} 올리지 않음 {book.Held} {command}");
         return new CarveResult(end, r, found, book.Held, msg);
+    }
+
+    /// <summary>엔진이 도는 동안 정한 때마다 결과를 옮기고 남은 공간을 본다.</summary>
+    internal static async Task Watch(TimeSpan every, Action look, CancellationTokenSource stop, CancellationToken finished)
+    {
+        using var tick = new PeriodicTimer(every);
+        try
+        {
+            while (await tick.WaitForNextTickAsync(finished).ConfigureAwait(false))
+                look();
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     [GeneratedRegex(@"Pass (\d+) - Reading sector\s+(\d+)/(\d+)(?:, (\d+) files found)?")]

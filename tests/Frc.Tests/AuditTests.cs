@@ -95,11 +95,92 @@ public class AuditTests
         Assert.False(j.SuggestDelete); // 다 저장했는지 적지 못했으면 지우기를 권하지 않는다
     }
 
+    [Fact]
+    public async Task 폴더_하나를_열지_못해도_앞서_저장한_파일의_결과를_버리지_않는다()
+    {
+        using var t = new Temp();
+        File.WriteAllBytes(t["s.img"], new byte[4096]);
+        var real = new DiskLocator();
+        // Windows의 오류를 그대로 던지는 자리다. 경로가 아주 길거나 볼 권한이 없는 폴더에서 이렇게 된다.
+        int asked = 0;
+        using var ws = new Workspace(new WriteGuard(new FakeLocator(p => p.StartsWith(t["out"], StringComparison.OrdinalIgnoreCase) && Directory.Exists(t["out"]) && Directory.GetFiles(t["out"], "하나.txt").Length > 0 && asked++ == 0 ? throw new System.ComponentModel.Win32Exception(5) : real.Locate(p)), new DeviceCatalog(), SourceRef.Image(t["s.img"], null)), t["w"]);
+        using var src = SourceReader.OpenImage(t["s.img"]);
+        Directory.CreateDirectory(Path.Combine(ws.Path, "stage", "0"));
+        var list = new List<(Candidate C, IReadOnlyList<Extent>)>();
+        foreach (var (i, n) in new[] { "하나.txt", "둘.txt", "셋.txt" }.Index())
+        {
+            File.WriteAllBytes(Path.Combine(ws.Path, "stage", "0", i + ".dat"), Samples.Bytes(1000 + i, i));
+            list.Add((new Candidate { Engine = Engine.PhotoRec, Name = n, NameState = NameState.Guessed, Deleted = true, Size = 1000 + i, Stage = $@"stage\0\{i}.dat" }, []));
+        }
+
+        ws.Store.Add(list);
+        var r = await new Saver(new Extractor(null!, src, ws), ws).SaveAsync(t["out"], [.. list.Select(x => x.C.Id)], new SaveOptions(), null, default);
+        Assert.Equal(1, asked > 0 ? 1 : 0); // 시험이 정말 그 오류를 던졌다
+        Assert.Equal((2, 1), (r.Items.Count(i => i.Relative is not null), r.Failed));
+        Assert.Empty(Directory.GetFiles(t["out"], "~*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void 다른_화면에_있어도_저장하지_못한_수와_표시를_못_붙인_수를_알린다()
+    {
+        SavedItem Item(bool ok) => new(1, "a.exe", "", 1, Shown.Unknown, null, ok ? "a.exe" : null, null, false, true, ok ? null : "막힘", null, ok);
+        string say = SavePage.Summary(new SaveResult(SaveEnd.Completed, "", [Item(true), Item(false)], TimeSpan.Zero, "작업 기록에 적지 못했습니다."), null);
+        Assert.Contains("1개를 저장했습니다", say);
+        Assert.Contains("저장하지 못한 파일이 1개", say);
+        Assert.Contains("작업 기록에 적지 못했습니다", say);
+        Assert.Contains("표시를 붙이지 못했습니다", say);
+    }
+
+    static async Task<(ImageResult Result, string? Sha, string? Bad, bool Kept)> Copy(string trigger)
+    {
+        using var t = new Temp();
+        File.WriteAllBytes(t["s.img"], Samples.Bytes(1 << 20, 7));
+        using var ws = Lab.Workspace(t["s.img"], t["w"]);
+        using var src = SourceReader.OpenImage(t["s.img"]);
+        Refuse(ws.Path, trigger);
+        var r = await Imager.CopyAsync(new BlockWalk(src), ws, null, default);
+        string f = Path.Combine(ws.Path, Imager.FileName);
+        return (r, ws.Store.Get("image_sha256"), ws.Store.Get("image_bad"), File.Exists(f) && new FileInfo(f).Length == 1 << 20);
+    }
+
+    static string NoJob(string key) => $"CREATE TRIGGER no_{key} BEFORE INSERT ON job WHEN NEW.key='{key}' BEGIN SELECT RAISE(FAIL, '막힘'); END";
+
+    [Fact]
+    public async Task 복사를_마친_뒤_기록만_실패하면_복사본을_남기고_그렇게_말한다()
+    {
+        var c = await Copy(NoJob("image_sha256"));
+        Assert.NotEqual(ImageEnd.Completed, c.Result.End);
+        Assert.Contains("작업 기록", c.Result.Message);
+        Assert.True(c.Kept);
+        // 사건 기록 한 줄이 빠지는 것은 복사와 상관없다.
+        c = await Copy(NoEvent.Replace("'save'", "'image'"));
+        Assert.Equal(ImageEnd.Completed, c.Result.End);
+        Assert.Equal(c.Result.Sha256, c.Sha);
+    }
+
+    [Fact]
+    public async Task 읽지_못한_자리를_적지_못했으면_복사를_마쳤다고_적지_않는다()
+    {
+        // 거꾸로 적으면, 다시 열었을 때 0으로 채운 자리를 모르는 채 온전한 복사본으로 다룬다.
+        var c = await Copy(NoJob("image_bad"));
+        Assert.Null(c.Sha);
+        Assert.NotEqual(ImageEnd.Completed, c.Result.End);
+    }
+
+    [Fact]
+    public async Task 정밀_검색의_결과를_옮기지_못하면_엔진을_멈춘다()
+    {
+        using var stop = new CancellationTokenSource();
+        using var finished = new CancellationTokenSource();
+        await Assert.ThrowsAsync<SqliteException>(() => PhotoRecEngine.Watch(TimeSpan.FromMilliseconds(5), () => throw new SqliteException(13, "가득 참"), stop, finished.Token).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(stop.IsCancellationRequested); // 멈추지 않으면 남은 공간을 보지 않는 채로 계속 쓴다
+    }
+
     /// <summary>
     /// 읽기 도구는 관리자 권한으로 돈다. 인자 없이 켜면 장치를 보기 전에 2를 돌려주고 끝나므로 디스크를 건드리지 않는다.
     /// </summary>
     [Fact]
-    public async Task 관리자_권한_읽기_도구는_환경_변수로_심은_코드를_싣지_않는다()
+    public async Task 관리자_권한_읽기_도구는_시작_훅을_싣지_않는다()
     {
         using var t = new Temp();
         async Task<int> Run(string dll)
@@ -197,5 +278,38 @@ public class AuditUiTests
         await Ui0.Idle();
         Assert.Contains("저장을 마쳤습니다", Ui0.Words(s));
         AuditTests.Refuse(job.Ws.Path, "ALTER TABLE gone RENAME TO job");
+    });
+    [EngineFact]
+    public Task 다른_창이_떠_있어도_알림을_버리지_않는다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        var s = Ui0.Open(t);
+        var asked = s.Ask("저장을 멈출까요?", ["묻는 말"], ["멈추기", "계속"], 1);
+        s.Tell("저장하지 못했습니다", "까닭");
+        s.Tell("저장하지 못했습니다", "까닭"); // 같은 말은 한 번만 한다
+        Assert.Contains("묻는 말", Ui0.Words(s));
+        s.CloseDialog();
+        Assert.Equal(1, await asked);
+        await Ui0.Until(() => Ui0.Words(s).Contains("까닭"), "기다리던 알림", 5);
+        s.CloseDialog();
+        await Ui0.Idle();
+        Assert.False(s.DialogOpen);
+    });
+    [EngineFact]
+    public Task 정밀_검색의_결과를_적지_못하면_까닭을_알린다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        var s = Ui0.Open(t);
+        var (_, job) = await Page(s, t);
+        AuditTests.Refuse(job.Ws.Path, "CREATE TRIGGER no_found BEFORE INSERT ON candidate BEGIN SELECT RAISE(FAIL, '막힘'); END");
+        s.Host.Kinds.UnionWith(Enum.GetValues<FileKind>());
+        var wrong = await Ui0.Unhandled(async () =>
+        {
+            App.DeepFlow.RunDeep(s);
+            await Ui0.Until(() => job.Phase == JobPhase.Idle, "정밀 검색 끝", 60);
+            await Task.Delay(300);
+        });
+        Assert.Empty(wrong);
+        Assert.Contains("정밀 검색을 하지 못했습니다", Ui0.Words(s));
     });
 }
