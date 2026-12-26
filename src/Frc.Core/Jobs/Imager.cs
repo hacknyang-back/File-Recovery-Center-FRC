@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Security.Cryptography;
+using HackNyang.Frc.Native;
 using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
@@ -201,7 +202,9 @@ public enum ImageEnd
     Cancelled,
     ReadErrors,
     Disconnected,
-    OutOfSpace
+    OutOfSpace,
+    /// <summary>복사는 끝났지만 작업 기록에 적지 못했다. 복사본은 남겨 둔다.</summary>
+    NotNoted
 }
 
 public sealed record ImageResult(ImageEnd End, string Relative, long Size, string? Sha256, IReadOnlyList<Extent> Bad, string Message);
@@ -314,11 +317,25 @@ public static class Imager
             ImageEnd.OutOfSpace => Stop(end, "작업 폴더의 공간이 부족해 복사를 멈췄습니다."),
             _ => Stop(end, why + " 만들던 복사본은 지웠습니다."),
         };
-        ws.Store.Log("image", $"{end} {done}/{src.Length} 못 읽은 곳 {bad.Count} {sha}");
         if (end == ImageEnd.Completed)
+            try
+            {
+                // 해시가 적혀 있으면 "복사를 마쳤다"는 뜻이므로 맨 나중에 적는다. 그래야 못 읽은 자리를 잊은 채 온전한 복사본으로 다루지 않는다.
+                ws.Store.Set("image_bad", string.Join(' ', bad.Select(b => $"{b.Start}+{b.Length}")));
+                ws.Store.Set("image_sha256", sha);
+            }
+            catch (SqliteException)
+            {
+                return Stop(ImageEnd.NotNoted, $"장치는 끝까지 복사했지만 작업 기록에 적지 못해 이어서 찾을 수 없습니다. 복사본은 지우지 않고 남겨 뒀습니다: {full}{(bad.Count == 0 ? "" : $" 읽지 못한 곳이 {bad.Count}군데 있어 그 자리는 0으로 채웠습니다.")} 작업 폴더가 있는 디스크의 남은 공간을 확인한 뒤, 첫 화면의 \"이미지 파일에서 찾을래요\"로 이 파일을 열면 다시 복사하지 않고 찾을 수 있습니다.");
+            }
+
+        try
         {
-            ws.Store.Set("image_sha256", sha);
-            ws.Store.Set("image_bad", string.Join(' ', bad.Select(b => $"{b.Start}+{b.Length}")));
+            ws.Store.Log("image", $"{end} {done}/{src.Length} 못 읽은 곳 {bad.Count} {sha}");
+        }
+        catch (SqliteException)
+        {
+            // 사건 기록 한 줄이 빠질 뿐이다. 복사 결과는 그대로 알린다.
         }
 
         return r;

@@ -222,7 +222,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 lost = true; // 작업 폴더에 이미 꺼내 둔 파일은 저장할 수 있으므로 멈추지 않는다
                 Fail(SourceReader.LostMessage);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or System.ComponentModel.Win32Exception)
             {
                 Fail("저장하지 못했습니다. " + e.Message.Split('\n')[0]);
             }

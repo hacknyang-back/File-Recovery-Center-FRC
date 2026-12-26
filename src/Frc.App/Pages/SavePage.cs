@@ -177,7 +177,7 @@ public sealed class SavePage : Page
     }
 
     /// <summary>다른 화면을 보는 사이에 저장이 끝났을 때 알리는 말.</summary>
-    internal static string Summary(SaveResult r, string? problem) => (r.Message ?? $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.{(r.Failed > 0 ? $" 저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : "")}") + (problem is null ? "" : " 작업 보고서는 만들지 못했습니다.");
+    internal static string Summary(SaveResult r, string? problem) => string.Join(' ', new[] { $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.", r.Failed > 0 ? $"저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : null, r.Message, r.UnmarkedNote, problem is null ? null : "작업 보고서는 만들지 못했습니다." }.OfType<string>());
 
     static bool Expected(Exception e) => e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or Native.SqliteException;
 

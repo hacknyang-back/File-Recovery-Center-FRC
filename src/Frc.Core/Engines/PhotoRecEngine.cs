@@ -125,6 +125,11 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         catch (OperationCanceledException)
         {
         }
+        catch
+        {
+            stop.Cancel(); // 결과도 남은 공간도 볼 수 없는데 엔진만 계속 쓰게 두지 않는다
+            throw;
+        }
     }
 
     [GeneratedRegex(@"Pass (\d+) - Reading sector\s+(\d+)/(\d+)(?:, (\d+) files found)?")]

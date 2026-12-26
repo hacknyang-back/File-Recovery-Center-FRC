@@ -415,7 +415,7 @@ public static class EngineProcess
         return sb.Append('"').ToString();
     }
 
-    /// <summary>폴더에 "낮은 무결성" 표를 붙여 낮은 권한 엔진이 이 안에만 쓸 수 있게 한다.</summary>
+    /// <summary>폴더에 "낮은 무결성" 표를 붙여 낮은 권한 엔진이 이 안에 쓸 수 있게 한다. NTFS에서만 뜻이 있다.</summary>
     public static void AllowLowIntegrity(string folder)
     {
         if (!Win32.ConvertStringSecurityDescriptorToSecurityDescriptorW("S:(ML;OICI;NW;;;LW)", 1, out IntPtr sd, IntPtr.Zero))

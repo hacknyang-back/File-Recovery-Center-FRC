@@ -5,7 +5,7 @@ using HackNyang.Frc.Store;
 namespace HackNyang.Frc.Jobs;
 /// <summary>
 /// 작업 폴더. 결과 목록, 꺼낸 파일, 엔진의 세션과 로그, 임시 파일이 모두 이 아래에만 놓인다.
-/// engine 폴더만 "낮은 무결성"이라 엔진이 쓸 수 있고, 나머지는 복구냥만 쓴다.
+/// NTFS에서는 engine 폴더만 "낮은 무결성"이라 엔진이 쓸 수 있고, 나머지는 복구냥만 쓴다. FAT32와 exFAT에서는 이 구분이 듣지 않는다.
 /// </summary>
 public sealed class Workspace : IDisposable
 {

@@ -62,7 +62,7 @@ public sealed class MethodPage : Page
         col.Children.Add(Ui.Head("작업 폴더 (찾은 파일과 임시 파일을 두는 곳)").At(b: 8));
         col.Children.Add(Ui.Card(Ui.Col(Ui.Grid("", "* a", _where.Middle(), Ui.Press("바꾸기", Change, name: "작업 폴더 바꾸기").Id("ChangeWork").Cell(0, 1)), _why.At(t: 6), _need.At(t: 4))).At(b: 10));
         col.Children.Add(new Expander { Header = Ui.Say("필요한 공간 자세히 보기"), Content = _table }.Named("필요한 공간 자세히 보기"));
-        col.Children.Add(Ui.Say("이 작업 동안 복구냥은 작업 폴더 밖에는 쓰지 않도록 설계되어 있습니다. 원본과 같은 디스크는 작업 폴더로 고를 수 없습니다.", 13, "Sub").At(t: 12));
+        col.Children.Add(Ui.Say("복구냥은 원본에는 쓰지 않도록 설계되어 있습니다. 원본과 같은 디스크는 작업 폴더로 고를 수 없습니다.", 13, "Sub").At(t: 12));
         var back = Ui.Press("이전", () => Shell.Go(Host.ImagePath is null ? new DevicePage(Shell) : new HomePage(Shell)));
         Content = Ui.Grid("* a", "*", Ui.Scroll(col), new Border { Padding = new Thickness(32, 12, 32, 16), Child = Ui.Grid("", "a * a", back, _go.Cell(0, 2)) }.Fill("Panel").Cell(1));
     }

@@ -84,7 +84,7 @@ public sealed class CopyPage : Page
         {
             return;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or Native.SqliteException)
         {
             _tick.Stop();
             await Shell.Ask("복사를 시작하지 못했습니다", [e is OperationCanceledException ? "취소했습니다." : e.Message], ["처음으로"]);
@@ -103,7 +103,7 @@ public sealed class CopyPage : Page
             return;
         }
 
-        await Shell.Ask(r.End == ImageEnd.Cancelled ? "복사를 취소했습니다" : "복사를 멈췄습니다", [r.Message, .. r.End is ImageEnd.ReadErrors or ImageEnd.Disconnected ? new[] { "복구냥은 이 작업을 이어서 하지 않습니다. 중요한 자료라면 장치 사용을 멈추고 전문 복구 업체에 문의해 주세요." } : []], ["처음으로"]);
+        await Shell.Ask(r.End == ImageEnd.Cancelled ? "복사를 취소했습니다" : r.End == ImageEnd.NotNoted ? "복사는 마쳤지만 이어서 찾을 수 없습니다" : "복사를 멈췄습니다", [r.Message, .. r.End is ImageEnd.ReadErrors or ImageEnd.Disconnected ? new[] { "복구냥은 이 작업을 이어서 하지 않습니다. 중요한 자료라면 장치 사용을 멈추고 전문 복구 업체에 문의해 주세요." } : []], ["처음으로"]);
         await Shell.Home();
     }
 }

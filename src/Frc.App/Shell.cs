@@ -176,6 +176,7 @@ public sealed class Shell : Window
 
     // ── 대화상자: 지금 상태, 그래서 생기는 일, 할 수 있는 일의 세 줄 ──
     Action? _cancel;
+    Task _asked = Task.CompletedTask; // 지금 떠 있는 창이 닫히면 끝난다
     public Task<int> Ask(string title, UIElement body, string[] buttons, int primary = 0, bool danger = false)
     {
         var done = new TaskCompletionSource<int>();
@@ -185,6 +186,7 @@ public sealed class Shell : Window
             return done.Task;
         }
 
+        _asked = done.Task;
         var before = Keyboard.FocusedElement as UIElement;
         var row = Ui.Row();
         row.HorizontalAlignment = HorizontalAlignment.Right;
@@ -241,7 +243,19 @@ public sealed class Shell : Window
     }
 
     public Task<int> Ask(string title, string[] lines, string[] buttons, int primary = 0, bool danger = false) => Ask(title, Ui.Col([.. lines.Select(l => Ui.Say(l).At(b: 8))]), buttons, primary, danger);
-    public void Tell(string title, params string[] lines) => _ = Ask(title, lines, ["닫기"]);
+    readonly HashSet<string> _telling = [];
+    /// <summary>알리기만 하는 창. 다른 창이 떠 있으면 닫힐 때까지 기다렸다가 보여 준다. 같은 말은 겹쳐 하지 않는다.</summary>
+    public async void Tell(string title, params string[] lines)
+    {
+        string what = string.Join('\n', [title, .. lines]);
+        if (!_telling.Add(what))
+            return;
+        while (DialogOpen)
+            await _asked;
+        await Ask(title, lines, ["닫기"]);
+        _telling.Remove(what);
+    }
+
     public void CloseDialog() => _cancel?.Invoke();
     // ── 흐름 ──
     /// <summary>작업을 연 채로 처음 화면이나 다른 작업으로 가려 할 때. 검색 중이면 먼저 묻는다.</summary>
@@ -387,7 +401,7 @@ public static class DeepFlow
         {
             r = await j.DeepAsync([.. shell.Host.Kinds]);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or Native.SqliteException)
         {
             if (ReferenceEquals(shell.Host.Job, j))
                 shell.Tell("정밀 검색을 하지 못했습니다", e.Message);
