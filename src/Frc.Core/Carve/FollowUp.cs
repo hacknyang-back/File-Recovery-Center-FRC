@@ -26,6 +26,11 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
     const string Folder = @"stage\follow";
     /// <summary>속에 다른 파일을 섹터에 맞춰 담는 문서(OLE). 그 안에서 나온 것은 따로 보이지 않는다.</summary>
     static readonly HashSet<string> Boxes = [".doc", ".xls", ".ppt", ".hwp", ".msg", ".pst"];
+    /// <summary>지금 저장하는 중인지. 저장하고 있는 파일을 목록에서 빼지 않으려고 묻는다.</summary>
+    public Func<bool> Saving { get; init; } = () => false;
+    /// <summary>검사하느라 읽어도 되는 양. 구조를 따라가는 한도와는 따로 센다. 같은 끝을 가리키는 시작이 줄줄이 있으면 같은 내용을 수없이 읽게 된다.</summary>
+    long _left = Math.Max(1L << 30, src.Length > long.MaxValue / 8 ? long.MaxValue / 2 : src.Length * 4);
+    bool _holes;
     int _n;
 
     public static HashSet<string> Formats(IEnumerable<FileKind> kinds) => [.. kinds.SelectMany(k => k switch
@@ -45,13 +50,13 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         if (formats.Count == 0)
             return new(CarveEnd.Completed, 0, 0, 0, false, false);
         long added = 0, replaced = 0, both = 0;
-        bool limited = false, holes = false;
-        FollowResult End(CarveEnd e) => new(e, added, replaced, both, limited, holes);
+        bool limited = false;
+        FollowResult End(CarveEnd e) => new(e, added, replaced, both, limited, _holes);
         try
         {
             var scan = new StructureScan(Read, src.Length).Run(formats, f => progress?.Invoke(f * 0.8, 0), cancel);
             limited = scan.Limited;
-            holes = scan.Unread.Count > 0;
+            _holes = scan.Unread.Count > 0;
             var live = ws.Store.LiveExtents();
             var carved = ws.Store.Carved(Engine.PhotoRec);
             var starts = carved.Where(c => c.Start >= 0).GroupBy(c => c.Start).ToDictionary(g => g.Key, g => g.First());
@@ -80,7 +85,18 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
 
                 if (old is null && Around(runs, s.Start) is { } around && await Shelters(around, cancel).ConfigureAwait(false))
                     continue;
+                long work = ends.Sum(e => e - s.Start) * (ends[0] - s.Start > Checker.InMemory ? 3 : 1);
+                if (work > _left)
+                {
+                    limited = true;
+                    continue;
+                }
+
+                _left -= work;
                 var (end, check, bytes) = Best(s, ends, cancel);
+                bool onLive = Covers(live, s.Start, end);
+                if (onLive && check is { State: CheckState.FullPassed, Checksum: false })
+                    check = CheckResult.Unsure(check.Tool, "끝까지 읽히지만, 일부 자리를 지금 있는 다른 파일이 쓰고 있습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", check.Media);
                 if (s.Doubt && check.State == CheckState.FullPassed)
                     check = CheckResult.Unsure(check.Tool, "여기까지는 온전한 문서지만, 뒤에 고쳐 저장한 내용이 더 있었을 수 있습니다. 옛 내용일 수 있으니 열어서 확인해 주세요.", check.Media);
                 var shown = Candidate.Of(check.State);
@@ -105,22 +121,17 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
 
                 if (Free() is long free && free - size < Reserve)
                     return End(CarveEnd.OutOfSpace);
-                var c = Store(s, end, bytes, check, cancel);
+                var c = Store(s, end, bytes, check, onLive, cancel);
                 if (c.Id == 0)
                     continue; // 두 번째로 읽은 내용이 달랐다
                 outer = (end, () => Task.FromResult(shown == Shown.Passed));
                 if (was is null)
                     added++;
-                else if (replace)
-                {
-                    if (was.Selected)
-                        ws.Store.Select([c.Id], true);
-                    ws.Store.Remove(was.Id);
+                else if (replace && ws.Store.Replace(was.Id, c.Id, Saving))
                     replaced++;
-                }
                 else
                 {
-                    string why(long other) => $" 같은 자리에서 시작하지만 끝나는 곳이 다른 후보가 하나 더 있습니다({Text.Size(other)}). 어느 쪽이 원래 파일인지 가릴 수 없어 둘 다 남겼습니다.";
+                    string why(long other) => $"{JobStore.Twin} 끝나는 곳이 다른 후보가 하나 더 있습니다({Text.Size(other)}). {(replace ? "이미 저장했거나 저장하는 중이라" : "어느 쪽이 원래 파일인지 가릴 수 없어")} 둘 다 남겼습니다.";
                     ws.Store.AddReason(c.Id, why(was.Size));
                     ws.Store.AddReason(was.Id, why(size));
                     both++;
@@ -142,7 +153,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         finally
         {
             ws.Store.LinkByStart();
-            ws.Store.Log("follow", $"더함 {added} 바꿈 {replaced} 둘 다 {both} 한도 {limited} 못 읽음 {holes}");
+            ws.Store.Log("follow", $"더함 {added} 바꿈 {replaced} 둘 다 {both} 한도 {limited} 못 읽음 {_holes}");
         }
     }
 
@@ -153,6 +164,22 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
     }
 
     static bool Touches(IReadOnlyList<Extent> bad, long start, long end) => bad.Count > 0 && bad.Any(x => x.Start < end && start < x.Start + x.Length);
+
+    /// <summary>[start, end)가 자리순으로 놓인 runs 가운데 하나와 겹치는지.</summary>
+    static bool Covers(List<Extent> runs, long start, long end)
+    {
+        int lo = 0, hi = runs.Count;
+        while (lo < hi)
+        {
+            int m = (lo + hi) / 2;
+            if (runs[m].Start + runs[m].Length <= start)
+                lo = m + 1;
+            else
+                hi = m;
+        }
+
+        return lo < runs.Count && runs[lo].Start < end;
+    }
 
     static long? Around((long Start, long End, long Id)[] runs, long at)
     {
@@ -198,7 +225,16 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 r = Fill(s.Start, bytes) ? Checker.Content("." + s.Ext, bytes, cancel) : CheckResult.Damaged("복구냥", "끝까지 읽을 수 없습니다.");
             }
             else
-                r = ZipCheck.Run(new BufferedStream(new ExtentStream(src, [new Extent(s.Start, size)], size), 1 << 20), "." + s.Ext, cancel);
+                try
+                {
+                    r = ZipCheck.Run(new BufferedStream(new ExtentStream(src, [new Extent(s.Start, size)], size), 1 << 20), "." + s.Ext, cancel);
+                }
+                catch (IOException e) when (e is not SourceLostException) // 한 파일을 못 읽었다고 나머지까지 그만두지 않는다
+                {
+                    _holes = true;
+                    r = CheckResult.Damaged("복구냥", "끝까지 읽을 수 없습니다.");
+                }
+
             var shown = Candidate.Of(r.State);
             if (shown == Shown.Passed)
                 return (end, r, bytes);
@@ -222,11 +258,16 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
             }
             catch (IOException e) when (e is not SourceLostException)
             {
+                _holes = true; // 훑을 때는 읽혔는데 지금은 읽히지 않는다. 말없이 넘어가지 않는다
                 return false;
             }
 
             if (n <= 0)
+            {
+                _holes = true;
                 return false;
+            }
+
             done += n;
         }
 
@@ -234,12 +275,14 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
     }
 
     /// <summary>작업 폴더에 꺼내 두고 목록에 올린다. 다 쓰기 전에는 목록에 올리지 않는다.</summary>
-    Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, CancellationToken cancel)
+    Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, bool onLive, CancellationToken cancel)
     {
         long size = end - s.Start;
-        string name = $"s{s.Start / StructureScan.Sector:D7}.{s.Ext}", rel = $@"{Folder}\{_n / 1000:D4}\{_n++}.{s.Ext}", full = ws.Full(rel), sha;
+        string name = $"s{s.Start / StructureScan.Sector:D7}.{s.Ext}", rel = $@"{Folder}\{_n / 1000:D4}\{_n++}.{s.Ext}", sha;
         bool keep = false;
-        using (var f = ws.Root.Create(rel, 1 << 16))
+        (var f, rel) = ws.Root.CreateUnique(rel); // 앞선 검색이 강제로 꺼졌으면 같은 이름이 남아 있을 수 있다
+        string full = ws.Full(rel);
+        using (f)
             try
             {
                 if (bytes is not null)
@@ -284,7 +327,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 }
             }
 
-        var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = SafeNames.IsRisky(name) ? Mark.Risky : 0 };
+        var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = (SafeNames.IsRisky(name) ? Mark.Risky : 0) | (onLive ? Mark.CarvedOnLive : 0) };
         ws.Store.Transaction(() =>
         {
             ws.Store.Add([(c, [new Extent(s.Start, size)])]);

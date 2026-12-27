@@ -49,7 +49,8 @@ public class JobTests
             var d = await j.DeepAsync(All);
             Assert.Equal(Engines.CarveEnd.Completed, d.End);
             int carved = (int)j.Store.Count(Engine.PhotoRec);
-            Assert.True(carved >= 2);
+            var deep = j.Store.Many(j.Store.Ids(new Filter { CarvedOnly = true })).Where(c => c.Stage is not null).Select(c => Lab.ShaFile(j.Ws.Full(c.Stage!))).ToHashSet();
+            Assert.All(new[] { "바다.jpg", "보고서.docx" }, name => Assert.Contains(answers.Single(a => a.Name == name).Sha256, deep)); // 이어진 채 남은 것은 빠짐없이
             await j.DeepAsync(All);
             Assert.Equal(carved, j.Store.Count(Engine.PhotoRec)); // 다시 해도 두 배가 되지 않는다
             j.Store.Select(new Filter { DeletedOnly = true, HideCarved = true }, true, true);
@@ -331,7 +332,7 @@ public class JobTests
         Assert.True(d.Save("영상", 10));
         d.Delete(1);
         Assert.True(d.Quick()[0].Same);
-        Assert.Contains(d.Deep(), f => f.File == 1 && f.Same);
+        Assert.True(d.Deep().Single(f => f.File == 1).Same); // 한 번만, 온전하게
         d.Save("새 문서", 3);
         Assert.Equal(3, d.Quick()[0].Right);
         Assert.DoesNotContain(d.Deep(), f => f.File == 1); // 첫 조각이 덮여 정밀 검색에도 안 나온다

@@ -90,7 +90,9 @@ public class AuditTests
         Refuse(j.Ws.Path, NoDone);
         var r = await j.SaveAsync(t["out"], j.Store.Ids(new Filter { DeletedOnly = true }), new SaveOptions(), null, default);
         Assert.Equal(SaveEnd.Completed, r.End);
-        Assert.NotEmpty(Directory.GetFiles(t["out"], "*", SearchOption.AllDirectories));
+        Assert.Equal(0, r.Failed);
+        Assert.NotEmpty(r.Items);
+        Assert.All(r.Items, i => Assert.Equal(i.Sha256, Lab.ShaFile(Path.Combine(r.Folder, i.Relative!))));
         Assert.Contains("작업 기록", r.Message);
         Assert.False(j.SuggestDelete); // 다 저장했는지 적지 못했으면 지우기를 권하지 않는다
     }

@@ -72,6 +72,8 @@ sealed class Report
     public double WallSeconds { get; set; }
     public long PeakSelf { get; set; }
     public long PeakEngine { get; set; }
+    /// <summary>찾는 동안에만 재고, 시작할 때 쓰고 있던 만큼을 뺀 것. 이미지를 하나씩 채점할 때만 뜻이 있다.</summary>
+    public long PeakSearch { get; set; }
     public List<string> Notes { get; set; } = [];
     public Tally All
     {
@@ -194,6 +196,12 @@ static class Arena
         return Convert.ToHexStringLower(SHA256.HashData(s));
     }
 
+    static long Used()
+    {
+        using var p = Process.GetCurrentProcess();
+        return p.PrivateMemorySize64;
+    }
+
     /// <summary>이미지 하나를 제품이 쓰는 길(RecoveryJob) 그대로 찾고, 정답과 견준다.</summary>
     public static async Task One(EngineCatalog engines, Scene s, string work, string way, Report report, Lock gate, string label)
     {
@@ -203,6 +211,9 @@ static class Arena
         CarveResult d;
         double quickSec, deepSec;
         var got = new List<(Candidate C, string Sha)>();
+        GC.Collect(); // 이미지를 만들 때 쓴 메모리를 찾는 데 쓴 것으로 세지 않는다
+        long start = Used(), most = start;
+        using var meter = new Timer(_ => most = Math.Max(most, Used()), null, 0, 100);
         await using (var job = RecoveryJob.Create(engines, new PathOnly(), new NoDevices(), work, JobPlan.ForImage(s.Image, Situation.Formatted, Enum.GetValues<FileKind>())))
         {
             if (s.Unread.Count > 0)
@@ -213,6 +224,7 @@ static class Arena
             t.Restart();
             d = await Deep(job, way);
             deepSec = t.Elapsed.TotalSeconds;
+            meter.Change(Timeout.Infinite, Timeout.Infinite);
             var ids = job.Store.Ids(new Filter { DeletedOnly = true });
             await job.CheckFullyAsync(ids, null, default);
             for (int i = 0; i < 1200 && job.CheckingLeft > 0; i++)
@@ -302,6 +314,7 @@ static class Arena
             report.Unfinished += whole ? 0 : 1;
             report.QuickSeconds += quickSec;
             report.DeepSeconds += deepSec;
+            report.PeakSearch = Math.Max(report.PeakSearch, most - start);
             report.PeakEngine = Math.Max(report.PeakEngine, Math.Max(q.Engine.PeakMemory, d.Engine.PeakMemory));
             report.Notes.AddRange(notes.Select(n => $"{label} [{s.Kind}] {n}"));
         }
@@ -331,7 +344,7 @@ static class Arena
         Table("상황", r.Scenes);
         Table("무엇", r.Whats);
         Console.WriteLine($"| 정답에 없는 것 | 다른 파일 속의 것 | 두 번 내놓음 | 끝이 다른 둘을 함께 남김 | 거짓 통과 | 원본이 바뀜 | 끝까지 못 감 |\n|---|---|---|---|---|---|---|\n| {r.Unknown} | {r.InsideOther} | {r.Twice} | {r.TwoEnds} | {r.FalsePass} | {r.SourceChanged} | {r.Unfinished} |\n");
-        Console.WriteLine($"빠른 검색 {r.QuickSeconds:0.0}초, 정밀 검색 {r.DeepSeconds:0.0}초(이미지마다 잰 시간의 합), 전체 {r.WallSeconds:0}초. 가장 많이 쓴 메모리: 복구냥 쪽 {r.PeakSelf >> 20}MB, 엔진 {r.PeakEngine >> 20}MB\n");
+        Console.WriteLine($"빠른 검색 {r.QuickSeconds:0.0}초, 정밀 검색 {r.DeepSeconds:0.0}초(이미지마다 잰 시간의 합), 전체 {r.WallSeconds:0}초. 가장 많이 쓴 메모리: 복구냥 쪽 {r.PeakSelf >> 20}MB(채점 도구가 이미지를 만드는 데 쓴 것까지), 찾는 동안 더 쓴 것 {r.PeakSearch >> 20}MB(한 번에 하나씩 채점할 때만 맞음), 엔진 {r.PeakEngine >> 20}MB\n");
     }
 
     sealed class HashOnly : Stream

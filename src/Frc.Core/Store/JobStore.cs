@@ -165,8 +165,11 @@ public sealed class JobStore : IDisposable
                 return;
             }
 
+            string was = _db.Scalar<string>("SELECT reason FROM candidate WHERE id=?", id) ?? "";
             _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=CASE WHEN ? THEN marks|128 ELSE marks&~128 END WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
             Weigh(" AND id=?", id);
+            if (was.IndexOf(Twin, StringComparison.Ordinal) is >= 0 and var at) // 같은 자리의 다른 후보가 있다는 말은 검사와 상관없이 남는다
+                AddReason(id, was[at..]);
             last = _db.Query("SELECT state,reason FROM candidate WHERE id=?", r => ((CheckState)r.Int(0), r.Text(1) ?? ""), id).DefaultIfEmpty(last).First();
         });
         return last;
@@ -180,9 +183,20 @@ public sealed class JobStore : IDisposable
     {
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine NOT IN (2,4)" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&2048 AND NOT marks&128" + only, ["끝까지 읽히지만, 일부 자리를 지금 있는 다른 파일이 쓰고 있습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
         // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine NOT IN (2,4)" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
     }
+
+    /// <summary>내용으로 찾은 것 가운데 지금 있는 파일의 자리에 걸친 것을 표시한다. 형식에 확인 값이 없으면 통과라고 하지 않는다.</summary>
+    public void MarkOnLive(Engine e) => _db.Transaction(() =>
+    {
+        _db.Run("""
+            UPDATE candidate SET marks=marks|2048 WHERE engine=? AND EXISTS(SELECT 1 FROM extent x WHERE x.candidate=candidate.id
+              AND (SELECT l.start+l.len FROM live l WHERE l.start<x.start+x.len ORDER BY l.start DESC LIMIT 1)>x.start)
+            """, e);
+        Weigh(" AND engine=?", e);
+    });
 
     /// <summary>시험에서 디스크가 한동안 대답하지 않는 것을 흉내 낸다. 이 연결로 읽으려는 쪽은 일이 끝날 때까지 기다린다.</summary>
     internal void Stall(Action during)
@@ -198,9 +212,10 @@ public sealed class JobStore : IDisposable
         _db.Run("DELETE FROM relation WHERE kind IN (0,1,2)");
         _db.Run("""
             INSERT OR IGNORE INTO relation(a,b,kind)
-            SELECT a.id, b.id, CASE WHEN a.size=b.size THEN 1 ELSE 0 END FROM candidate a JOIN candidate b ON a.start=b.start AND a.id<b.id
-            WHERE a.start>=0 AND b.start>=0 AND a.size>0 AND b.size>0 AND (a.deleted=1 OR b.deleted=1)
-            """);
+            SELECT a.id, b.id, CASE WHEN a.size=b.size THEN 1 ELSE 0 END
+            FROM (SELECT start, MIN(id) AS id FROM candidate WHERE start>=0 AND size>0 GROUP BY start HAVING COUNT(*)>1 AND MAX(deleted)=1) g
+            JOIN candidate a ON a.id=g.id JOIN candidate b ON b.start=g.start AND b.id>g.id AND b.size>0
+            """); // 묶음의 첫 후보와만 잇는다. 모든 짝을 이으면 한 자리에 몰린 후보의 수의 제곱만큼 늘어난다
         _db.Run("UPDATE candidate SET grp=0 WHERE grp<>0");
         _db.Run("UPDATE candidate SET grp=(SELECT MIN(c.id) FROM candidate c WHERE c.start=candidate.start) WHERE start>=0 AND id IN (SELECT a FROM relation WHERE kind<3 UNION SELECT b FROM relation WHERE kind<3)");
     });
@@ -440,6 +455,26 @@ public sealed class JobStore : IDisposable
         _db.Run("DELETE FROM relation WHERE a=? OR b=?", id, id);
         _db.Run("DELETE FROM candidate WHERE id=?", id);
     });
+    /// <summary>
+    /// 옛 후보를 빼고 새 후보가 자리를 잇는다. 그사이 사용자가 저장했거나 저장하는 중이면 빼지 않고 거짓을 돌려준다.
+    /// 저장하는 쪽은 저장 중이라고 먼저 표시한 다음 같은 연결로 목록을 읽으므로, 이 묶음 안에서 물으면 어긋나지 않는다.
+    /// </summary>
+    public bool Replace(long old, long now, Func<bool> saving)
+    {
+        bool done = false;
+        _db.Transaction(() =>
+        {
+            if (saving() || _db.Scalar<long>("SELECT COUNT(*) FROM candidate WHERE id=? AND saved IS NOT NULL", old) > 0)
+                return;
+            _db.Run("UPDATE candidate SET selected=1 WHERE id=? AND EXISTS(SELECT 1 FROM candidate WHERE id=? AND selected=1)", now, old);
+            Remove(old);
+            done = true;
+        });
+        return done;
+    }
+
+    /// <summary>같은 자리의 다른 후보를 말하는 덧붙임의 첫머리.</summary>
+    public const string Twin = " 같은 자리에서 시작하지만";
     public void AddReason(long id, string more) => _db.Run("UPDATE candidate SET reason=COALESCE(reason,'')||? WHERE id=?", more, id);
     public void Checkpoint() => _db.Query("PRAGMA wal_checkpoint(TRUNCATE)", r => 0);
     public void Transaction(Action a) => _db.Transaction(a);

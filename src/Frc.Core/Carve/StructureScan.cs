@@ -23,16 +23,23 @@ public sealed class StructureScan(ReadAt read, long length)
 {
     public const int Sector = 512;
     const long MaxPicture = 256L << 20, MaxPdf = 256L << 20, MaxZip = 4L << 30;
-    const int MaxMarks = 2_000_000, MaxShapes = 2_000_000, MaxRevisions = 1024, Step = 64;
+    const int MaxMarks = 2_000_000, MaxShapes = 2_000_000, MaxRevisions = 1024, MaxSameStart = 8, Step = 64;
     readonly Window _w = new(read, length);
     readonly List<Shape> _found = [];
     readonly List<long> _pdf = [], _eof = [], _eocd = [];
-    long _left = Math.Max(1L << 30, length > long.MaxValue / 8 ? long.MaxValue / 2 : length * 4);
+    long _left = Math.Max(1L << 30, length > long.MaxValue / 8 ? long.MaxValue / 2 : length * 6), _seen;
     bool _limited;
 
     sealed class TooMuch : Exception;
 
-    bool Spend(long n) => (_left -= n) >= 0 ? true : throw new TooMuch();
+    /// <summary>한 일을 센다. 따라간 바이트와, 그러느라 원본에서 새로 읽은 바이트를 함께 뺀다.</summary>
+    void Spend(long n)
+    {
+        _left -= n + _w.Loaded - _seen;
+        _seen = _w.Loaded;
+        if (_left < 0)
+            throw new TooMuch();
+    }
 
     /// <param name="kinds">찾을 확장자. jpg, png, gif, pdf, zip.</param>
     /// <param name="progress">읽은 비율(0~1).</param>
@@ -135,6 +142,7 @@ public sealed class StructureScan(ReadAt read, long length)
             return;
         }
 
+        _seen = _w.Loaded; // 앞으로 훑으며 읽은 것은 따라간 일로 치지 않는다
         try
         {
             long limit = Math.Min(length, start + MaxPicture);
@@ -315,7 +323,7 @@ public sealed class StructureScan(ReadAt read, long length)
         for (int i = 0; i < _pdf.Count; i++)
         {
             cancel.ThrowIfCancellationRequested();
-            long start = _pdf[i], limit = Math.Min(start + MaxPdf, i + 1 < _pdf.Count ? _pdf[i + 1] : length), end = -1;
+            long start = _pdf[i], next = i + 1 < _pdf.Count ? _pdf[i + 1] : length, limit = Math.Min(start + MaxPdf, next), end = -1;
             bool more = false;
             int k = _eof.BinarySearch(start);
             k = k < 0 ? ~k : k;
@@ -323,7 +331,7 @@ public sealed class StructureScan(ReadAt read, long length)
             {
                 if (++n > MaxRevisions)
                 {
-                    _limited = true;
+                    more = _limited = true; // 뒤를 다 보지 못했다. 마지막 판이라고 할 수 없다
                     break;
                 }
 
@@ -335,6 +343,13 @@ public sealed class StructureScan(ReadAt read, long length)
 
             if (end < 0)
                 continue;
+            for (; !more && k < _eof.Count && _eof[k] + 5 <= next; k++) // 크기의 한도 밖에 이 문서의 것이 맞는 끝이 또 있는지
+            {
+                Spend(Step * 2);
+                if (Xref(start, _eof[k]))
+                    more = _limited = true;
+            }
+
             int a = end < limit ? _w.Byte(end) : -1, b = end + 1 < limit ? _w.Byte(end + 1) : -1;
             long line = a == 13 && b == 10 ? 2 : a is 13 or 10 ? 1 : 0;
             if (_found.Count < MaxShapes)
@@ -372,6 +387,7 @@ public sealed class StructureScan(ReadAt read, long length)
     void Zips(CancellationToken cancel)
     {
         Span<byte> e = stackalloc byte[22], big = stackalloc byte[56], loc = stackalloc byte[20], sign = stackalloc byte[4];
+        var same = new Dictionary<long, int>();
         foreach (long at in _eocd)
         {
             cancel.ThrowIfCancellationRequested();
@@ -396,6 +412,13 @@ public sealed class StructureScan(ReadAt read, long length)
                 continue;
             if (!_w.Get(start, sign) || !sign.SequenceEqual("PK\x03\x04"u8) || !_w.Get(start + off, sign) || !sign.SequenceEqual("PK\x01\x02"u8))
                 continue;
+            // 한 자리에서 시작한다고 말하는 목록이 줄줄이 이어지게 만들 수 있다. 몇 개까지만 본다.
+            if ((same[start] = same.GetValueOrDefault(start) + 1) > MaxSameStart)
+            {
+                _limited = true;
+                continue;
+            }
+
             Add(Family(start, start + off, size), start, end);
         }
     }

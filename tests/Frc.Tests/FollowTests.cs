@@ -389,6 +389,216 @@ public class FollowTests
         }
     }
 
+    // ── 2026-12-27의 독립 검토가 찾은 것 ──
+    [Fact]
+    public async Task 끝_표시가_모두_같은_자리를_가리켜도_몇_개까지만_꺼낸다()
+    {
+        var flood = Chaos.Costly(1 << 20).Single(x => x.Name.StartsWith("모두 같은 자리")).Data; // 4만 7천 개, 다 꺼내면 24GB
+        using var b = Bed.Make(flood);
+        var r = await b.Follow();
+        Assert.True(r.Limited);
+        Assert.InRange(r.Added, 0, 8);
+        Assert.Equal(CarveEnd.Completed, r.End);
+    }
+
+    [Fact]
+    public void 한_자리에서_시작하는_후보가_많아도_잇는_일이_제곱으로_늘지_않는다()
+    {
+        using var b = Bed.Make(new byte[4096]);
+        b.Ws.Store.Add(Enumerable.Range(1, 30_000).Select(i => (new Candidate { Engine = Engine.Structure, Name = i + ".zip", Kind = FileKind.Archive, Deleted = true, Size = i, Start = 512 }, (IReadOnlyList<Extent>)[])));
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        b.Ws.Store.LinkByStart();
+        Assert.True(t.Elapsed < TimeSpan.FromSeconds(20), t.Elapsed.ToString());
+        var all = b.List();
+        Assert.All(all, c => Assert.Equal((all[0].Id, 30_000), ((long)c.Group, (int)c.GroupSize)));
+    }
+
+    [Fact]
+    public async Task 같은_내용을_되풀이해_읽게_만든_이미지는_검사하는_양에도_한도가_있다()
+    {
+        // 섹터마다 PNG가 시작하고 모두 같은 끝으로 모인다. 하나하나가 이미지만큼 크고 확인 값은 모두 틀리다.
+        int size = 4 << 20, end = size - 512;
+        var d = new byte[size];
+        for (int at = 0; at < end; at += 512)
+        {
+            byte[] head = [0x89, .. "PNG\r\n"u8, 0x1A, 0x0A, 0, 0, 0, 0, .. "IHDR"u8];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(head.AsSpan(8), end - at - 20);
+            head.CopyTo(d, at);
+        }
+
+        "IEND"u8.CopyTo(d.AsSpan(end + 4));
+        using var b = Bed.Make(d);
+        long read = 0;
+        var r = await new FollowUp(b.Src, b.Ws, b.C) { Read = (o, into) => { Interlocked.Add(ref read, into.Length); return From(d)(o, into); } }.RunAsync(All, null, default, []);
+        Assert.True(r.Limited);
+        Assert.True(read < 3L << 30, $"{read >> 20}MB"); // 한도가 없으면 16GB
+    }
+
+    [Fact]
+    public void 따라간_길이는_짧아도_읽은_양이_많으면_한도에서_멈춘다()
+    {
+        // 섹터마다 PNG가 시작하고, 모두 1MB짜리 조각이 이어지는 한 줄로 모인다. 조각 머리만 보지만 그때마다 1MB를 읽는다.
+        const long length = 257L << 20;
+        const int mb = 1 << 20;
+        byte[] first = new byte[mb], other = new byte[mb];
+        for (int at = 0; at + 512 <= mb; at += 512)
+        {
+            byte[] head = [0x89, .. "PNG\r\n"u8, 0x1A, 0x0A, 0, 0, 0, 0, .. "IHDR"u8];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(head.AsSpan(8), mb - at - 20);
+            head.CopyTo(first, at);
+        }
+
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(other, mb - 12);
+        "aaaa"u8.CopyTo(other.AsSpan(4));
+        long read = 0;
+        var r = new StructureScan((o, into) =>
+        {
+            int n = (int)Math.Min(into.Length, mb - o % mb);
+            (o < mb ? first : other).AsSpan((int)(o % mb), n).CopyTo(into);
+            read += n;
+            return n;
+        }, length).Run(Known, null, default);
+        Assert.True(r.Limited);
+        Assert.True(read < length * 9, $"{read >> 20}MB"); // 세지 않으면 500GB쯤
+    }
+
+    [Fact]
+    public async Task 저장하는_중이거나_저장한_것은_바꾸지_않고_둘_다_남긴다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        var disk = Disk(1 << 20, (1024, a));
+        foreach (bool saving in new[] { true, false })
+        {
+            using var b = Bed.Make(disk);
+            var old = b.PhotoRec("b0000002.jpg", 1024, disk[1024..(1024 + a.Length / 2)]);
+            if (!saving)
+                b.Ws.Store.SetSaved(old.Id, "x");
+            var r = await new FollowUp(b.Src, b.Ws, b.C) { Saving = () => saving }.RunAsync(All, null, default, []);
+            Assert.Equal((0L, 1L), (r.Replaced, r.Both));
+            var all = b.List();
+            Assert.Equal([old.Id, old.Id + 1], all.Select(c => c.Id));
+            Assert.All(all, c => Assert.Contains("둘 다 남겼습니다", c.Reason));
+            // 뒤에서 도는 검사가 늦게 끝나 결과를 다시 적어도 까닭은 남는다
+            b.Ws.Store.SetCheck(old.Id, CheckState.PartlyDamaged, "중간에 어긋납니다.", "시험", null, false);
+            Assert.StartsWith("중간에 어긋납니다." + JobStore.Twin, b.Ws.Store.Find(old.Id)!.Reason);
+        }
+    }
+
+    [Fact]
+    public void 바꾸기_직전에_저장이_시작되면_빼지_않는다()
+    {
+        using var b = Bed.Make(new byte[4096]);
+        var s = b.Ws.Store;
+        Candidate a = b.PhotoRec("f1.jpg", 512, [1]), z = b.PhotoRec("f2.jpg", 512, [2]);
+        s.Select([a.Id], true);
+        Assert.False(s.Replace(a.Id, z.Id, () => true));
+        s.SetSaved(a.Id, "x");
+        Assert.False(s.Replace(a.Id, z.Id, () => false));
+        Assert.Equal(2, s.Count());
+        s.SetSaved(a.Id, null);
+        Assert.True(s.Replace(a.Id, z.Id, () => false));
+        Assert.True(Assert.Single(b.List()).Selected);
+    }
+
+    [Fact]
+    public async Task 두_번째로_읽을_때_실패한_자리도_못_읽었다고_말한다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        var d = Disk(1 << 20, (1024, a));
+        using var b = Bed.Make(d);
+        var r = await new FollowUp(b.Src, b.Ws, b.C) { Read = (o, into) => o == 1024 ? throw new IOException("읽기 오류") : From(d)(o, into) }.RunAsync(All, null, default, []);
+        Assert.Equal((0L, true), (r.Added, r.Holes));
+    }
+
+    [Fact]
+    public async Task 쓰다_만_파일이_남아_있어도_마지막_확인을_끝까지_한다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        using var b = Bed.Make(Disk(1 << 20, (1024, a)));
+        Directory.CreateDirectory(b.Ws.Full(@"stage\follow\0000"));
+        File.WriteAllText(b.Ws.Full(@"stage\follow\0000\0.jpg"), "앞선 검색이 쓰다 만 것");
+        var r = await b.Follow();
+        Assert.Equal((CarveEnd.Completed, 1L), (r.End, r.Added));
+        Assert.Equal(a, b.Bytes(Assert.Single(b.List())));
+    }
+
+    [Fact]
+    public async Task 지금_있는_파일의_자리에_걸친_사진은_통과라고_하지_않는다()
+    {
+        byte[] a = Samples.Jpeg(1), z = Samples.Jpeg(2), p = Samples.Png(3);
+        var d = Disk(1 << 20, (1024, a), (200 * 1024, z), (400 * 1024, p));
+        using var b = Bed.Make(d);
+        b.Ws.Store.AddLive([new Extent(1024 + 1024, 512), new Extent(200 * 1024 + 1024, 512), new Extent(400 * 1024 + 1024, 512)]);
+        var c = b.PhotoRec("f0000400.jpg", 200 * 1024, z);
+        b.Ws.Store.MarkOnLive(Engine.PhotoRec);
+        await b.Follow();
+        await b.C.CheckAsync(b.Ws.Store.Find(c.Id)!, true, null, default);
+        var all = b.List().ToDictionary(x => x.Start);
+        Assert.All(new[] { all[1024], all[200 * 1024] }, x => Assert.True(x.Shown == Shown.Unknown && x.Reason!.Contains("지금 있는 다른 파일"), $"{x.Engine} {x.Shown} {x.Reason}"));
+        Assert.Equal(Shown.Passed, all[400 * 1024].Shown); // PNG에는 확인 값이 있어 덮였다면 어긋났을 것이다
+    }
+
+    [Fact]
+    public void 크기의_한도_밖에_끝이_또_있는_문서는_여기까지가_다라고_하지_않는다()
+    {
+        byte[] a = Samples.Pdf();
+        long far = 300L << 20;
+        byte[] tail = a[^40..];
+        Assert.Contains("startxref", Encoding.Latin1.GetString(tail));
+        int Read(long o, Span<byte> into)
+        {
+            into.Clear();
+            foreach (var (at, d) in new[] { (512L, a), (far, tail) })
+            {
+                long from = Math.Max(o, at), to = Math.Min(o + into.Length, at + d.Length);
+                if (from < to)
+                    d.AsSpan((int)(from - at), (int)(to - from)).CopyTo(into[(int)(from - o)..]);
+            }
+
+            return into.Length;
+        }
+
+        var r = new StructureScan(Read, far + 4096).Run(Known, null, default);
+        Assert.True(Assert.Single(r.Shapes).Doubt);
+        Assert.True(r.Limited);
+        Assert.False(Assert.Single(new StructureScan(Read, far - 4096).Run(Known, null, default).Shapes).Doubt); // 뒤에 아무것도 없으면 의심하지 않는다
+    }
+
+    [EngineFact]
+    public async Task 다시_하던_정밀_검색이_꺼지면_앞선_검색의_끝났다는_말이_남지_않는다()
+    {
+        using var t = new Temp();
+        File.WriteAllBytes(t["d.img"], Disk(4 << 20, (1 << 20, Samples.Jpeg(1)), (2 << 20, Samples.Png(2))));
+        await using var j = RecoveryJob.Create(Lab.Engines, new DiskLocator(), new DeviceCatalog(), t["w"], JobPlan.ForImage(t["d.img"], Situation.Formatted, All));
+        await j.DeepAsync(All);
+        Assert.Equal("Completed", j.Store.Get("deep_end"));
+        var ids = j.Store.Ids(new Filter { DeletedOnly = true });
+        Assert.Equal(SaveEnd.Completed, (await j.SaveAsync(t["out"], ids, new SaveOptions(), null, default)).End);
+        Assert.True(j.SuggestDelete);
+        (string? End, string? Say, bool Drop) mid = default;
+        EngineProcess.Late.Value = () => // 엔진이 답하기 바로 앞. 여기서 전원이 나가면 이 값들이 그대로 남는다
+        {
+            j.Store.Set("saved_all", "1"); // 찾는 동안 저장을 마쳤다고 치고
+            mid = (j.Store.Get("deep_end"), j.Store.Get("deep"), j.SuggestDelete);
+            return Task.CompletedTask;
+        };
+        try
+        {
+            await j.DeepAsync(All);
+        }
+        finally
+        {
+            EngineProcess.Late.Value = null;
+        }
+
+        Assert.NotEqual("Completed", mid.End);
+        Assert.NotNull(mid.End);
+        Assert.DoesNotContain("끝났습니다", mid.Say);
+        Assert.False(mid.Drop);
+        Assert.Equal("Completed", j.Store.Get("deep_end"));
+        Assert.False(j.SuggestDelete); // 찾는 동안 저장한 뒤에 새로 찾은 것은 아직 보지 않았다
+    }
+
     // ── 규칙 2: 원본이 있는 디스크에 저장하지 않는다 ──
     [Fact]
     public void 디스크를_어떻게_섞어_꽂아도_원본이_있는_곳에는_한_파일도_만들지_않는다()

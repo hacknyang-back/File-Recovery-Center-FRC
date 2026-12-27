@@ -9,11 +9,33 @@ using HackNyang.Frc.Store;
 
 if (args[0] == "reader") // 관리자 권한 읽기 도구를 진짜로 띄워, 붙여 둔 가상 디스크를 관으로 끝까지 받아 본다
 {
-    var d = new DeviceCatalog().List().First(x => x.Volumes.Any(v => v.Letter == @"R:\"));
-    var vol = d.Volumes.First(v => v.Letter == @"R:\");
-    foreach (bool whole in new[] { false, true })
+    var disks = new DeviceCatalog().List();
+    foreach (var x in disks)
+        Console.WriteLine($"  디스크 {x.Number} {x.Bus} {x.Size >> 20}MB 시스템 {x.IsSystem} 알 수 없음 {x.Undeterminable} [{string.Join(' ', x.Volumes.Select(v => v.Letter))}]");
+    // 제품은 가상 디스크와 시스템 디스크를 거절한다. 그 보호를 끄지 않고, 거절하지 않는 디스크로만 확인한다.
+    if (disks.FirstOrDefault(x => x.Volumes.Any(v => v.Letter == @"R:\")) is { } fake && (fake.IsSystem || fake.Undeterminable))
+        try
+        {
+            using var w = await ElevatedReader.StartAsync(args[1], fake, null, 1 << 20, default);
+            Console.WriteLine("틀림  가상 디스크를 거절하지 않음");
+            Environment.ExitCode = 1;
+        }
+        catch (IOException e)
+        {
+            Console.WriteLine("맞음  가상 디스크는 거절함: " + e.Message);
+        }
+
+    var d = disks.FirstOrDefault(x => !x.IsSystem && !x.Undeterminable);
+    if (d is null)
     {
-        long length = whole ? d.Size : JobPlan.ForDevice(d, vol, Situation.Deleted, Method.Preserve, [FileKind.Photo]).SourceLength;
+        Console.WriteLine("NOT RUN  읽어도 되는 다른 디스크가 이 기계에 없어 관으로 받아 보지 못함");
+        return Environment.ExitCode;
+    }
+
+    var vol = d.Volumes.FirstOrDefault(v => v.Letter is { Length: > 0 } && v.Disks.Count == 1);
+    foreach (bool whole in vol is null ? new[] { true } : [false, true])
+    {
+        long length = Math.Min(64L << 20, d.Size / 4 / (1 << 20) * (1 << 20)); // 쓰이고 있는 디스크일 수 있어 앞부분만 본다
         async Task<(long, string)> All(IBlockWalk w)
         {
             using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -25,13 +47,23 @@ if (args[0] == "reader") // 관리자 권한 읽기 도구를 진짜로 띄워, 
             return bad.Count == 0 ? (n, Convert.ToHexStringLower(h.GetHashAndReset())) : (-1, "읽기 오류");
         }
 
-        (long, string) piped, direct;
-        using (var w = await ElevatedReader.StartAsync(args[1], d, whole ? null : vol, length, default))
-            piped = await All(w);
-        using (var s = whole ? SourceReader.OpenDisk(d.Number, length, d.SectorSize) : SourceReader.OpenVolume('R', length, d.SectorSize))
-            direct = await All(new BlockWalk(s));
-        bool same = piped == direct && piped.Item1 == length;
-        Console.WriteLine($"{(same ? "맞음" : "틀림")}  읽기 도구가 {(whole ? "디스크 전체" : "드라이브")} {length}바이트를 똑같이 보냄 ({piped.Item1}, {piped.Item2[..12]})");
+        async Task<(long, string)> Direct()
+        {
+            using var s = whole ? SourceReader.OpenDisk(d.Number, length, d.SectorSize) : SourceReader.OpenVolume(vol!.Letter![0], length, d.SectorSize);
+            return await All(new BlockWalk(s));
+        }
+
+        (long, string) piped = default, direct = default;
+        bool same = false;
+        for (int turn = 0; turn < 5 && !same; turn++) // 그사이 다른 프로그램이 디스크에 썼을 수 있어 몇 번 본다
+        {
+            using (var w = await ElevatedReader.StartAsync(args[1], d, whole ? null : vol, length, default))
+                piped = await All(w);
+            direct = await Direct();
+            same = piped == direct && piped.Item1 == length;
+        }
+
+        Console.WriteLine($"{(same ? "맞음" : "틀림")}  읽기 도구가 {(whole ? "디스크" : "드라이브")}의 앞 {length}바이트를 똑같이 보냄 ({piped.Item1}, {piped.Item2[..12]})");
         if (!same)
             Environment.ExitCode = 1;
     }

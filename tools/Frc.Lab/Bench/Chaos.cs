@@ -43,6 +43,7 @@ static class Chaos
     public static async Task<(List<string> Broken, string Story)> One(EngineCatalog engines, int seed, string folder, IReadOnlyList<byte[]> clips, string engineRoot)
     {
         var broken = new List<string>();
+        var lies = new List<(string Say, string Sha)>();
         var r = new Random(seed * 104729 + 5);
         if (Directory.Exists(folder))
             Directory.Delete(folder, true);
@@ -54,14 +55,24 @@ static class Chaos
         if (faults.Contains("프로그램 강제 종료"))
             Killed(r, s, folder, work, save, engineRoot);
         else
-            await Alive(engines, r, s, work, save, faults, truth, broken);
-        await After(engines, s, work, save, truth, broken);
+            await Alive(engines, r, s, work, save, faults, truth, broken, lies);
+        await After(engines, work, save, truth, broken, lies);
+        if (lies.Count > 0)
+        {
+            var calm = await Calm(engines, s, Path.Combine(folder, "calm"));
+            foreach (var (say, sha) in lies)
+                if (calm.Contains(sha))
+                    Interlocked.Increment(ref Blind);
+                else
+                    broken.Add("규칙 3: " + say);
+        }
+
         if (Hash(s.Image) != before)
             broken.Add("규칙 1: 원본의 바이트가 바뀌었습니다.");
         return (broken, story);
     }
 
-    static async Task Alive(EngineCatalog engines, Random r, Scene s, string work, string save, HashSet<string> faults, HashSet<string> truth, List<string> broken)
+    static async Task Alive(EngineCatalog engines, Random r, Scene s, string work, string save, HashSet<string> faults, HashSet<string> truth, List<string> broken, List<(string, string)> lies)
     {
         bool device = faults.Contains("장치 사라짐") || faults.Contains("읽기 오류");
         var bad = new List<Extent>();
@@ -132,7 +143,7 @@ static class Chaos
                 if (!File.Exists(f) || Hash(f) != i.Sha256)
                     broken.Add($"규칙 5: 저장했다고 적힌 파일이 없거나 내용이 다릅니다. {i.Relative}");
                 if (i.State == Shown.Passed && !truth.Contains(i.Sha256!))
-                    broken.Add($"규칙 3: 정답과 다른 내용에 검사 통과가 붙어 저장됐습니다. {i.Name} {i.Size}");
+                    lies.Add(($"정답과 다른 내용에 검사 통과가 붙어 저장됐습니다. {i.Name} {i.Size}", i.Sha256!));
             }
 
             if (Directory.Exists(save) && Directory.EnumerateFiles(save, "*" + Saver.Temporary, SearchOption.AllDirectories).Any())
@@ -196,7 +207,7 @@ static class Chaos
     }
 
     /// <summary>무슨 일이 있었든, 작업을 다시 열었을 때 지켜져야 하는 것.</summary>
-    static async Task After(EngineCatalog engines, Scene s, string work, string save, HashSet<string> truth, List<string> broken)
+    static async Task After(EngineCatalog engines, string work, string save, HashSet<string> truth, List<string> broken, List<(string, string)> lies)
     {
         if (!File.Exists(Path.Combine(work, "job.db")))
             return; // 만들기도 전에 죽었다
@@ -232,13 +243,8 @@ static class Chaos
 
             if (c.Shown != Shown.Passed)
                 continue;
-            // PDF 뒤의 남는 자리에 마침 줄바꿈과 같은 바이트가 있으면 그것까지가 파일인지 알 수 없는 것도 여기에 든다.
-            // 이미지에서 이미 덮인 파일을 그 자리 그대로 꺼냈는데 형식에 확인 값이 없어 검사가 알 수 없었던 것. 얼마나 되는지는 채점(bench)이 거짓 통과로 센다.
-            // 여기서는 장애 때문에 생긴 거짓만 규칙이 깨진 것으로 본다. 센 수는 끝에 적는다.
-            if (sha is not null && !truth.Contains(sha) && s.Files.Any(f => f.Start == c.Start && (!f.Whole && f.Size == c.Size || f.Ext == "pdf" && c.Size - f.Size is 1 or 2)) && sha == AsIs(s.Image, c.Start, c.Size))
-                Interlocked.Increment(ref Blind);
-            else if (sha is not null && !truth.Contains(sha))
-                broken.Add($"규칙 3: 정답과 다른 내용에 검사 통과가 붙었습니다. {c.Engine} {c.Name} {c.Size} 자리 {c.Start}");
+            if (sha is not null && !truth.Contains(sha))
+                lies.Add(($"정답과 다른 내용에 검사 통과가 붙었습니다. {c.Engine} {c.Name} {c.Size} 자리 {c.Start}", sha));
             if (job.Store.Extents(c.Id).Any(x => bad.Any(b => b.Start < x.Start + x.Length && x.Start < b.Start + b.Length)))
                 broken.Add($"규칙 3: 읽지 못한 자리가 든 파일에 검사 통과가 붙었습니다. {c.Engine} {c.Name}");
         }
@@ -249,15 +255,32 @@ static class Chaos
                     broken.Add($"규칙 5: 저장 폴더에 제 이름을 단 반쪽 파일이 있습니다. {Path.GetFileName(f)}");
     }
 
-    /// <summary>검사가 원리상 알 수 없었던 손상의 수.</summary>
+    /// <summary>
+    /// 장애가 없어도 똑같이 붙는 거짓 통과의 수. 장애가 만든 것이 아니라 검사의 한계이고, 얼마나 되는지는 채점(bench)이 센다.
+    /// 여기서는 "장애가 거짓말을 새로 만들지 않는다"만 본다. 눈대중으로 봐주지 않으려고, 같은 이미지를 장애 없이 한 번 더 찾아 견준다.
+    /// </summary>
     public static int Blind;
-    static string AsIs(string image, long at, long size)
+    static async Task<HashSet<string>> Calm(EngineCatalog engines, Scene s, string work)
     {
-        var b = new byte[size];
-        using var s = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        s.Position = at;
-        s.ReadExactly(b);
-        return Convert.ToHexStringLower(SHA256.HashData(b));
+        var kinds = Enum.GetValues<FileKind>();
+        await using var job = RecoveryJob.Create(engines, new PathOnly(), new NoDevices(), work, JobPlan.ForImage(s.Image, Situation.Formatted, kinds));
+        if (s.Unread.Count > 0)
+            job.Store.Set("image_bad", string.Join(' ', s.Unread.Select(x => $"{x.Start}+{x.Length}")));
+        await job.QuickAsync();
+        await job.DeepAsync(kinds);
+        var ids = job.Store.Ids(new Filter { DeletedOnly = true });
+        await job.CheckFullyAsync(ids, null, default);
+        for (int i = 0; i < 400 && job.CheckingLeft > 0; i++)
+            await Task.Delay(25);
+        var passed = new HashSet<string>();
+        foreach (var c in job.Store.Many(ids).Where(c => c.Size > 0 && c.Shown == Shown.Passed))
+        {
+            using var m = new MemoryStream();
+            await job.Extractor.CopyAsync(c, m, null, default);
+            passed.Add(Convert.ToHexStringLower(SHA256.HashData(m.ToArray())));
+        }
+
+        return passed;
     }
 
     sealed class Empty : IDeviceCatalog
@@ -280,7 +303,7 @@ static class Chaos
         yield return ("섹터마다 끝나지 않는 JPEG", Every(512, [0xFF, 0xD8, 0xFF, 0xDA, 0, 2, 1, 2, 3]));
         yield return ("섹터마다 길이 2짜리 조각이 이어지는 JPEG", Every(512, [0xFF, 0xD8, .. Enumerable.Repeat(new byte[] { 0xFF, 0xFE, 0, 2 }, 127).SelectMany(x => x)]));
         // 섹터의 마지막 조각이 다음 섹터의 머리 두 바이트를 건너뛴다. 그래서 어느 머리에서 시작해도 이미지 끝까지 간다.
-        byte[] chain = Every(512, [0xFF, 0xD8, .. Enumerable.Repeat(new byte[] { 0xFF, 0xFE, 0, 2 }, 126).SelectMany(x => x), 0xFF, 0xFE, 0, 4, 0, 0]);
+        byte[] chain = Every(512, [0xFF, 0xD8, .. Enumerable.Repeat(new byte[] { 0xFF, 0xFE, 0, 2 }, 126).SelectMany(x => x), 0xFF, 0xFE, 0, 6, 0, 0]);
         "%%EOF"u8.CopyTo(chain.AsSpan(size - 8));
         yield return ("다음 머리를 건너뛰며 끝까지 이어지는 JPEG", chain);
         yield return ("FF로만 찬 JPEG", [0xFF, 0xD8, .. Enumerable.Repeat((byte)0xFF, size - 2)]);
@@ -290,6 +313,19 @@ static class Chaos
         yield return ("끝 표시로만 찬 PDF", [.. "%PDF-1.4\n"u8, .. Enumerable.Repeat("startxref\n9\n%%EOF\n"u8.ToArray(), size / 18 - 1).SelectMany(x => x)]);
         yield return ("섹터마다 시작하는 PDF와 끝 표시", Every(512, [.. "%PDF-1.4\n"u8, .. "startxref\n9\n%%EOF\n"u8]));
         yield return ("끝 표시로만 찬 ZIP", Every(22, [.. "PK\x05\x06"u8, 0, 0, 0, 0, 1, 0, 1, 0, 46, 0, 0, 0, 30, 0, 0, 0, 0, 0]));
+        // 끝 표시마다 모두 같은 자리에서 시작한다고 말하는 ZIP. 다 믿으면 1MB로 24GB를 쓰게 만들 수 있다.
+        var flood = new byte[size];
+        "PK\x03\x04"u8.CopyTo(flood);
+        "PK\x01\x02"u8.CopyTo(flood.AsSpan(30));
+        for (int at = 76; at + 22 <= size; at += 22)
+        {
+            "PK\x05\x06"u8.CopyTo(flood.AsSpan(at));
+            flood[at + 6] = flood[at + 10] = 1;
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(flood.AsSpan(at + 12), at - 30);
+            flood[at + 16] = 30;
+        }
+
+        yield return ("모두 같은 자리를 가리키는 ZIP 끝 표시", flood);
         yield return ("압축 표시로만 찬 것", Every(4, "PK\x01\x02"u8.ToArray()));
     }
 
@@ -363,7 +399,7 @@ static class Chaos
             Interlocked.Increment(ref done);
         });
         Console.WriteLine($"{done}판 가운데 {bad}판에서 깨짐. 겹친 장애: {string.Join(", ", used.OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Value}"))}");
-        Console.WriteLine($"이미지에서 이미 덮여 있었고 형식에 확인 값이 없어 검사가 알 수 없었던 파일 {Blind}개(깨진 것으로 세지 않음. 채점에서는 거짓 통과로 센다)");
+        Console.WriteLine($"장애 없이 찾아도 똑같이 거짓 통과가 붙는 것 {Blind}개(장애가 만든 것이 아니라 여기서는 세지 않음. 채점에서는 거짓 통과로 센다)");
         return bad == 0 && done == count ? 0 : 1;
     }
 }

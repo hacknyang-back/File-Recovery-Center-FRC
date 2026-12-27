@@ -20,6 +20,8 @@ sealed class Window(ReadAt read, long length)
     long _clock;
     public List<Extent> Unread { get; } = [];
     public long Length => length;
+    /// <summary>원본에서 실제로 읽은 바이트. 한 바이트를 보려 해도 덩어리 하나를 읽으므로, 따라간 길이만 세면 일의 양을 알 수 없다.</summary>
+    public long Loaded { get; private set; }
 
     /// <summary>at에서 시작하는, 같은 덩어리 안에 있는 만큼의 내용. 끝이면 비어 있다.</summary>
     public ReadOnlySpan<byte> At(long at)
@@ -48,6 +50,7 @@ sealed class Window(ReadAt read, long length)
 
         var b = _data[old] ??= new byte[Block];
         _at[old] = -1;
+        Loaded += size;
         long from = no * Block;
         if (!Fill(from, b.AsSpan(0, size)))
             for (int c = 0; c < size; c += Cell)

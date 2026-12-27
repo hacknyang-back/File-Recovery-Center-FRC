@@ -133,6 +133,8 @@ public class DeviceLostTests
         Assert.Equal(SaveEnd.SourceLost, r.End);
         Assert.Contains("연결이 끊", r.Message);
         Assert.True(r.Failed > 0);
+        Assert.Equal(r.Failed, r.Items.Count(i => i.Relative is null)); // 저장하지 못한 것은 하나도 빠짐없이 센다
+        Assert.All(r.Items.Where(i => i.Relative is not null), i => Assert.Equal(i.Sha256, Lab.ShaFile(Path.Combine(r.Folder, i.Relative!))));
         Assert.Equal(all.Count, r.Items.Count);
         Assert.All(r.Items.Where(i => i.Problem is not null), i => Assert.Contains("연결이 끊", i.Problem));
         Assert.False(j.SuggestDelete);

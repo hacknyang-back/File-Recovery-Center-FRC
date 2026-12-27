@@ -13,7 +13,13 @@ $guards = @(
     @{ Name = '묶음의 뒤 사진이 없으면 통과 안 함'; File = 'src/Frc.Core/Check/JpegCheck.cs'; Old = 'if (s.Mpf.Any(m => m.At >= end && m.At + m.Size > d.Length))'; New = 'if (false)'; Test = '뒤에_이어져야_할_사진이' }
     @{ Name = '미리보기와 설명이 깨졌으면 통과 안 함'; File = 'src/Frc.Core/Check/JpegCheck.cs'; Old = 'if (s.Doubt is { } why)'; New = 'if (s.Doubt is { } why && why == "")'; Test = '큰_사진이_멀쩡해도' }
     @{ Name = '못 읽은 자리가 든 파일은 의심'; File = 'src/Frc.Core/Store/JobStore.cs'; Old = 'WHERE state NOT IN (5,6) AND marks&1024"'; New = 'WHERE 1=0 AND state NOT IN (5,6) AND marks&1024"'; Test = 'DeviceLostTests|ReviewTests|JobTests|AuditTests|SearchTests|장애를_겹쳐도' }
-    @{ Name = '구조 따라가기의 일의 한도'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = '(_left -= n) >= 0 ? true : throw new TooMuch()'; New = 'true'; Test = '머리마다_끝까지' }
+    @{ Name = '구조 따라가기의 일의 한도'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = 'if (_left < 0)'; New = 'if (false)'; Test = '머리마다_끝까지' }
+    @{ Name = '실제로 읽은 양도 세기'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = '_left -= n + _w.Loaded - _seen;'; New = '_left -= n;'; Test = '따라간_길이는_짧아도' }
+    @{ Name = '검사하는 양의 한도'; File = 'src/Frc.Core/Carve/FollowUp.cs'; Old = 'if (work > _left)'; New = 'if (false)'; Test = '같은_내용을_되풀이해' }
+    @{ Name = '한 자리의 후보 수 한도'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = '> MaxSameStart)'; New = '> int.MaxValue - 1)'; Test = '끝_표시가_모두_같은_자리를' }
+    @{ Name = '저장하는 중인 것은 빼지 않기'; File = 'src/Frc.Core/Store/JobStore.cs'; Old = 'if (saving() || '; New = 'if ('; Test = '저장하는_중이거나|바꾸기_직전에' }
+    @{ Name = '찾는 동안에는 끝났다는 말을 지우기'; File = 'src/Frc.Core/Jobs/RecoveryJob.cs'; Old = 'Store.Set("deep_end", "Running");'; New = ''; Test = '다시_하던_정밀_검색이' }
+    @{ Name = '지금 있는 파일에 걸치면 통과 안 함'; File = 'src/Frc.Core/Store/JobStore.cs'; Old = 'WHERE state=4 AND marks&2048 AND'; New = 'WHERE 1=0 AND state=4 AND marks&2048 AND'; Test = '지금_있는_파일의_자리에_걸친' }
     @{ Name = '검색 도중 장치가 사라진 것 알리기'; File = 'src/Frc.Core/Jobs/RecoveryJob.cs'; Old = 'SetStatus(SourceLost ? JobStatus.Unplugged :'; New = 'SetStatus('; Test = 'DeviceLostTests' }
 )
 $missed = @(); $n = 0

@@ -178,7 +178,8 @@ public class SearchTests
             Assert.False(rel.Contains((char)0x202E) || rel.Contains(':'), rel);
         }
 
-        Assert.Contains(all, c => c.Name.EndsWith(".exe") && c.Marks.HasFlag(Mark.Risky));
+        Assert.Contains(all, c => c.Name.EndsWith(".exe"));
+        Assert.All(all, c => Assert.Equal(SafeNames.IsRisky(c.Name), c.Marks.HasFlag(Mark.Risky)));
     }
 
     [EngineFact]

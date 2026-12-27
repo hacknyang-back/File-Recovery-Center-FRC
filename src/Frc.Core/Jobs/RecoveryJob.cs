@@ -314,10 +314,13 @@ public sealed class RecoveryJob : IAsyncDisposable
     public Task<CarveResult> DeepAsync(IReadOnlyCollection<FileKind> kinds) => Searching(JobPhase.Deep, async ct =>
     {
         Reconnect();
+        // 도중에 꺼지면 이 말이 남는다. 앞선 검색의 "끝났습니다"가 비운 목록 옆에 남아 있으면 안 된다.
+        Store.Set("deep_end", "Running");
+        Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");
+        Carve.FollowUp.Clear(Ws); // 하나도 올리지 못하고 꺼졌어도 쓰다 만 파일은 남아 있을 수 있다
         if (Store.Count(Engine.PhotoRec) + Store.Count(Engine.Structure) > 0)
         {
             Store.Remove(Engine.PhotoRec, Engine.Structure);
-            Carve.FollowUp.Clear(Ws);
             foreach (string old in Directory.GetDirectories(Path.Combine(Ws.Path, "engine"), "photorec-*"))
                 Ws.Clean(old);
         }
@@ -330,12 +333,14 @@ public sealed class RecoveryJob : IAsyncDisposable
             Touch();
             Wake();
         }), ct, Unread()).ConfigureAwait(false);
+        Store.MarkOnLive(Engine.PhotoRec);
         if (r.End == CarveEnd.Completed && Follow)
             r = await FollowAsync(r, kinds, ct).ConfigureAwait(false);
         Deep = r;
         Store.Set("deep", r.Message);
         DeepTried = true;
         Store.Set("deep_end", r.End.ToString());
+        Store.Set("saved_all", null); // 찾는 동안 저장한 것이 있어도, 그 뒤에 새로 찾은 것은 아직 보지 않았다
         SetStatus(SourceLost ? JobStatus.Unplugged : r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
         return r;
     });
@@ -348,7 +353,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         string? why = null;
         try
         {
-            f = await new Carve.FollowUp(Source(), Ws, Checker).RunAsync(kinds, (part, found) =>
+            f = await new Carve.FollowUp(Source(), Ws, Checker) { Saving = () => Saving }.RunAsync(kinds, (part, found) =>
             {
                 DeepProgress = new CarveProgress(CarveProgress.FollowPass, part, r.Found + found, part > 0.02 ? clock.Elapsed / part - clock.Elapsed : null, 0);
                 Touch();
