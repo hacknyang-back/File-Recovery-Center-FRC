@@ -313,7 +313,10 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 {
                     f.Position = 0;
                     if (Candidate.Of((check = ZipCheck.Run(f, "." + s.Ext, cancel)).State) == Shown.Suspect)
+                    {
+                        _holes = true; // 같은 자리를 두 번 읽었는데 내용이 달랐다. 읽기가 불안정하다
                         return new Candidate();
+                    }
                 }
 
                 keep = true;

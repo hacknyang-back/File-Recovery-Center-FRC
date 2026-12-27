@@ -232,12 +232,14 @@ public sealed class RecoveryJob : IAsyncDisposable
         Wake();
     }
 
+    long _searches;
     async Task<T> Searching<T>(JobPhase phase, Func<CancellationToken, Task<T>> work)
     {
         if (!await _search.WaitAsync(0).ConfigureAwait(false))
             throw new InvalidOperationException("이미 검색하는 중입니다.");
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
         _stop = stop;
+        Interlocked.Increment(ref _searches);
         Phase = phase;
         PhaseStarted = DateTime.UtcNow;
         Store.Set("saved_all", null);
@@ -305,6 +307,9 @@ public sealed class RecoveryJob : IAsyncDisposable
             return r;
         }
 
+        // 정밀 검색을 먼저 했으면 지금 있는 파일의 자리를 이제야 안다
+        Store.MarkOnLive(Engine.PhotoRec);
+        Store.MarkOnLive(Engine.Structure);
         if (r.Partitions.Any(p => p.IsFat || p.IsExFat))
             Store.Set("guessed_names", "1");
         SetStatus(JobStatus.Kept);
@@ -314,16 +319,18 @@ public sealed class RecoveryJob : IAsyncDisposable
     public Task<CarveResult> DeepAsync(IReadOnlyCollection<FileKind> kinds) => Searching(JobPhase.Deep, async ct =>
     {
         Reconnect();
-        // 도중에 꺼지면 이 말이 남는다. 앞선 검색의 "끝났습니다"가 비운 목록 옆에 남아 있으면 안 된다.
-        Store.Set("deep_end", "Running");
-        Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");
-        Carve.FollowUp.Clear(Ws); // 하나도 올리지 못하고 꺼졌어도 쓰다 만 파일은 남아 있을 수 있다
-        if (Store.Count(Engine.PhotoRec) + Store.Count(Engine.Structure) > 0)
+        // 도중에 꺼지면 이 말이 남는다. 앞선 검색의 "끝났습니다"가 비운 목록 옆에 남아 있으면 안 되므로 목록과 한 묶음으로 적는다.
+        Store.Transaction(() =>
         {
+            Store.Set("deep_end", "Running");
+            Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");
             Store.Remove(Engine.PhotoRec, Engine.Structure);
-            foreach (string old in Directory.GetDirectories(Path.Combine(Ws.Path, "engine"), "photorec-*"))
-                Ws.Clean(old);
-        }
+        });
+        // 파일은 목록 다음에 지운다. 거꾸로 하면 도중에 꺼졌을 때 파일이 없는 후보가 "검사 통과"로 남는다.
+        // 목록이 비어 있었어도 치운다. 하나도 올리지 못하고 꺼진 검색이 쓰다 만 파일을 남겼을 수 있다.
+        Carve.FollowUp.Clear(Ws);
+        foreach (string old in Directory.GetDirectories(Ws.Root.Folder("engine"), "photorec-*"))
+            Ws.Clean(old);
 
         DeepProgress = null;
         Deep = null;
@@ -503,11 +510,14 @@ public sealed class RecoveryJob : IAsyncDisposable
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _life.Token);
             using var awake = new KeepAwake();
             Store.Set("saved_all", null);
+            long searches = Interlocked.Read(ref _searches);
+            bool searching = Phase != JobPhase.Idle;
             var r = await Task.Run(() => new Saver(Extractor, Ws).SaveAsync(folder, ids, o, p, stop.Token), CancellationToken.None).ConfigureAwait(false);
             Touch();
             try
             {
-                if (r.End == SaveEnd.Completed && r.Failed == 0)
+                // 저장하는 동안 검색이 돌았으면, 그사이 새로 찾은 것을 사용자가 아직 보지 못했다
+                if (r.End == SaveEnd.Completed && r.Failed == 0 && !searching && searches == Interlocked.Read(ref _searches))
                     Store.Set("saved_all", "1");
             }
             catch (SqliteException)

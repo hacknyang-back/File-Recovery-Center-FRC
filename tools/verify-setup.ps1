@@ -82,7 +82,7 @@ Write-Host '== 읽기 도구로 가상 디스크 읽기'
 Set-Content "$tmp\dp.txt" -Encoding ascii "create vdisk file=`"$tmp\r.vhd`" maximum=64 type=fixed`r`nselect vdisk file=`"$tmp\r.vhd`"`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=exfat quick`r`nassign letter=R"
 diskpart /s "$tmp\dp.txt" | Out-Null; Must ($LASTEXITCODE -eq 0) '가상 디스크를 붙임'
 Copy-Item "$tmp\photo\*.jpg" 'R:\'; Start-Sleep 3
-& "$tmp\job-new\out\Job.exe" reader "$dir\frc-reader.exe" | Out-Host; Must ($LASTEXITCODE -eq 0) '네이티브 읽기 도구 확인'
+& "$tmp\job-new\out\Job.exe" reader "$dir\frc-reader.exe" | Out-Host; if ($LASTEXITCODE -eq 3) { Write-Host 'NOT RUN  네이티브 읽기 도구로 진짜 디스크 읽기' } else { Must ($LASTEXITCODE -eq 0) '네이티브 읽기 도구 확인' }
 Set-Content "$tmp\dp.txt" -Encoding ascii "select vdisk file=`"$tmp\r.vhd`"`r`ndetach vdisk"; diskpart /s "$tmp\dp.txt" | Out-Null
 
 Write-Host '== 설치되는 파일 견주기'

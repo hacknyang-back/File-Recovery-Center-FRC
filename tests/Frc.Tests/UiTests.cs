@@ -125,14 +125,26 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         await Ui0.Until(() => Ui0.Words(s).Contains("3,000개 선택") && page.Rows[0].Selected, "전체 선택");
         double worst = watch.Worst();
         Assert.True(worst < 1000, $"{worst:0}ms\n{watch.Log}");
-        // 읽는 사이에 사용자가 바꾼 줄은 옛 값으로 되돌아가지 않는다
+        // 읽는 사이에 사용자가 바꾼 줄은 옛 값으로 되돌아가지 않고, 그 줄의 검사 결과도 빠지지 않는다
+        job.Store.SetCheck(page.Rows[0].C.Id, CheckState.PartlyDamaged, "새 결론", "시험", null, false);
         var late = Task.Factory.StartNew(() => job.Queries.Stall(() => Thread.Sleep(600)), TaskCreationOptions.LongRunning);
         await Task.Delay(100);
-        var fresh = page.Rows.Freshen();
+        var fresh = page.Refill();
         page.Rows[0].Selected = false;
         await late;
         await fresh;
         Assert.False(page.Rows[0].Selected);
+        Assert.Equal("새 결론", page.Rows[0].C.Reason);
+        // 앞의 큰 쓰기가 끝나기를 기다리는 사이에 한 줄을 더 골라도 마찬가지다
+        var write = Task.Factory.StartNew(() => job.Store.Stall(() => Thread.Sleep(600)), TaskCreationOptions.LongRunning);
+        await Task.Delay(100);
+        page.Rows[1].Selected = false;
+        fresh = page.Refill();
+        page.Rows[2].Selected = false;
+        await write;
+        await fresh;
+        Assert.Equal([false, false, false, true], Enumerable.Range(0, 4).Select(i => page.Rows[i].Selected));
+        Assert.Equal([false, false, false, true], job.Store.Many(page.Rows.Ids[..4]).Select(c => c.Selected));
     });
     /// <summary>
     /// 엔진의 답이 늦게, 그것도 들쭉날쭉하게 올 때. 사람은 그사이에 다른 화면으로 가고, 거르고, 다시 연다.

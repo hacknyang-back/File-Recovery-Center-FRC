@@ -192,7 +192,7 @@ public sealed class JobStore : IDisposable
     public void MarkOnLive(Engine e) => _db.Transaction(() =>
     {
         _db.Run("""
-            UPDATE candidate SET marks=marks|2048 WHERE engine=? AND EXISTS(SELECT 1 FROM extent x WHERE x.candidate=candidate.id
+            UPDATE candidate SET marks=marks|2048 WHERE engine=? AND deleted=1 AND EXISTS(SELECT 1 FROM extent x WHERE x.candidate=candidate.id
               AND (SELECT l.start+l.len FROM live l WHERE l.start<x.start+x.len ORDER BY l.start DESC LIMIT 1)>x.start)
             """, e);
         Weigh(" AND engine=?", e);
@@ -415,6 +415,8 @@ public sealed class JobStore : IDisposable
     public List<Extent> LiveExtents() => _db.Query("SELECT start,len FROM live ORDER BY start", r => new Extent(r.Int(0), r.Int(1)));
     public void AddLive(List<Extent> live) => _db.Transaction(() =>
     {
+        live.AddRange(LiveExtents()); // 파티션마다 따로 온다. 이상한 이미지에서는 파티션끼리 겹칠 수 있어 모두 합쳐 다시 적는다
+        _db.Run("DELETE FROM live");
         live.Sort((a, b) => a.Start.CompareTo(b.Start));
         var runs = new List<Extent>();
         foreach (var x in live)

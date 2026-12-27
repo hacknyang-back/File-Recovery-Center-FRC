@@ -662,8 +662,7 @@ public sealed class ResultPage : Page
             var f = Full();
             int n = _seq;
             long? looking = _now?.Id;
-            await _writes; // 고른 것이 다 적힌 다음에 읽어야 옛 선택이 되살아나 보이지 않는다
-            await Rows.Freshen();
+            await Refill();
             var r = await Task.Run(() => (Counts: _job.Queries.Counts(f.DeletedOnly), Now: _job.Queries.CountOf(f), Fresh: looking is { } id ? _job.Queries.Find(id) : null));
             if (n != _seq)
                 return;
@@ -711,6 +710,30 @@ public sealed class ResultPage : Page
         {
         }
     }, TaskScheduler.Default);
+    readonly SemaphoreSlim _refill = new(1);
+    /// <summary>
+    /// 보이는 줄을 목록 파일의 값으로 맞춘다. 고른 것이 모두 적힌 다음에 읽고, 읽는 사이에 또 골랐으면 다시 읽는다. 그래야 옛 선택이 되살아나 보이지 않는다.
+    /// 한 번에 하나씩 돌아서, 먼저 읽은 옛 값이 나중에 화면에 놓이는 일도 없다.
+    /// </summary>
+    internal async Task Refill()
+    {
+        await _refill.WaitAsync();
+        try
+        {
+            while (true)
+            {
+                var w = _writes;
+                await w;
+                if (w == _writes && await Rows.Freshen(() => w == _writes))
+                    return;
+            }
+        }
+        finally
+        {
+            _refill.Release();
+        }
+    }
+
     async void Bulk(Action<JobStore> a)
     {
         Write(a);
@@ -718,7 +741,7 @@ public sealed class ResultPage : Page
         await _writes;
         try
         {
-            await Rows.Freshen();
+            await Refill();
         }
         catch (Exception e) when (e is ObjectDisposedException or Native.SqliteException)
         {
@@ -804,7 +827,7 @@ public sealed class ResultPage : Page
             _check.Content = "선택한 파일 전체 검사";
             try
             {
-                await Rows.Freshen();
+                await Refill();
             }
             catch (Exception e) when (e is ObjectDisposedException or Native.SqliteException)
             {

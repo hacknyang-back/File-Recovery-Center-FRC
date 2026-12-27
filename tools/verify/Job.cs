@@ -29,7 +29,7 @@ if (args[0] == "reader") // 관리자 권한 읽기 도구를 진짜로 띄워, 
     if (d is null)
     {
         Console.WriteLine("NOT RUN  읽어도 되는 다른 디스크가 이 기계에 없어 관으로 받아 보지 못함");
-        return Environment.ExitCode;
+        return Environment.ExitCode != 0 ? Environment.ExitCode : 3;
     }
 
     var vol = d.Volumes.FirstOrDefault(v => v.Letter is { Length: > 0 } && v.Disks.Count == 1);

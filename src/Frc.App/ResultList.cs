@@ -29,9 +29,6 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
     public string Start => C.Start < 0 ? "" : C.Start.ToString("X");
     public string Spoken => $"{Name}, {Label}, {SizeText}{(Selected ? ", 선택함" : "")}{(C.GroupSize > 1 ? ", 관련 후보 있음" : "")}{(C.Saved is not null ? ", 저장함" : "")}";
 
-    /// <summary>사용자가 이 줄의 선택을 바꾼 횟수.</summary>
-    public int Edits { get; private set; }
-
     public bool Selected
     {
         get => C.Selected;
@@ -40,7 +37,6 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
             if (C.Selected == value)
                 return;
             C.Selected = value;
-            Edits++;
             list.Toggle(this, value);
             Changed(nameof(Selected));
             Changed(nameof(Spoken));
@@ -122,18 +118,19 @@ public sealed class ResultList(RecoveryJob job, CancellationToken life) : IList,
     /// <remarks>
     /// 읽기는 화면 밖에서 한다. 전체 선택처럼 큰 쓰기가 도는 동안에는 디스크가 몇 초씩 대답하지 않을 수 있고, 화면 스레드가 직접 읽으면 창이 그만큼 멈춘다.
     /// (2026-12-26 GitHub의 시험 기계에서 전체 선택 뒤 14.4초 멈춘 기록이 있다.)
-    /// 읽는 사이에 사용자가 선택을 바꾼 줄은 건드리지 않는다. 그 줄은 다음에 고쳐진다.
     /// </remarks>
-    public async Task Freshen()
+    /// <param name="still">읽은 것이 아직 쓸 만한지. 읽는 사이에 사용자가 선택을 바꿨으면 거짓이고, 그때는 화면을 건드리지 않는다.</param>
+    /// <returns>화면에 옮겼으면 참.</returns>
+    public async Task<bool> Freshen(Func<bool> still)
     {
-        var seen = _pages.Values.SelectMany(x => x).Select(r => (Row: r, r.Edits)).ToList();
-        if (seen.Count == 0)
-            return;
-        long[] ids = [.. seen.Select(x => x.Row.C.Id).Distinct()];
-        var map = await Task.Run(() => ids.Chunk(PageSize).SelectMany(part => job.Queries.Many(part)).ToDictionary(c => c.Id));
-        foreach (var (r, edits) in seen)
-            if (r.Edits == edits && map.TryGetValue(r.C.Id, out var c) && Differs(r.C, c))
+        long[] ids = [.. _pages.Values.SelectMany(x => x).Select(r => r.C.Id).Distinct()];
+        var map = ids.Length == 0 ? [] : await Task.Run(() => ids.Chunk(PageSize).SelectMany(part => job.Queries.Many(part)).ToDictionary(c => c.Id));
+        if (!still())
+            return false;
+        foreach (var r in _pages.Values.SelectMany(x => x))
+            if (map.TryGetValue(r.C.Id, out var c) && Differs(r.C, c))
                 r.Take(c);
+        return true;
     }
 
     static bool Differs(Candidate a, Candidate b) => a.State != b.State || a.Selected != b.Selected || a.Marks != b.Marks || a.Saved != b.Saved || a.GroupSize != b.GroupSize || a.SameContent != b.SameContent || a.Taken != b.Taken || a.Reason != b.Reason;

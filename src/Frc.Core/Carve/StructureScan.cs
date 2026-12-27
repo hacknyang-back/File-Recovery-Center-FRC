@@ -86,6 +86,7 @@ public sealed class StructureScan(ReadAt read, long length)
 
         _eof.Sort(); // 덩어리 사이에 걸친 것은 뒤늦게 들어간다
         _eocd.Sort();
+        _seen = _w.Loaded;
         Guarded(() => Pdfs(cancel));
         Guarded(() => Zips(cancel));
         _found.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.Ends[0].CompareTo(a.Ends[0])); // 같은 자리면 큰 것부터
@@ -225,6 +226,7 @@ public sealed class StructureScan(ReadAt read, long length)
 
     void Mpf(long at, int len, List<(long At, long Size)> into)
     {
+        Spend(len);
         var t = new byte[len];
         if (len < 8 || !_w.Get(at, t))
             return;

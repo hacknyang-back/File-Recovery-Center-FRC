@@ -599,6 +599,81 @@ public class FollowTests
         Assert.False(j.SuggestDelete); // 찾는 동안 저장한 뒤에 새로 찾은 것은 아직 보지 않았다
     }
 
+    [Fact]
+    public void 지금_있는_파일_자체에는_다른_파일과_겹친다고_하지_않는다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        using var b = Bed.Make(Disk(1 << 20, (1024, a)));
+        var s = b.Ws.Store;
+        s.AddLive([new Extent(1024, 4096)]);
+        s.AddLive([new Extent(0, 1 << 20)]); // 다른 파티션이 통째로 겹쳐 온다
+        Assert.Equal([new Extent(0, 1 << 20)], s.LiveExtents());
+        var live = new Candidate { Engine = Engine.PhotoRec, Name = "f1.jpg", Kind = FileKind.Photo, Deleted = false, Size = a.Length, Start = 1024 };
+        var gone = new Candidate { Engine = Engine.PhotoRec, Name = "f2.jpg", Kind = FileKind.Photo, Deleted = true, Size = a.Length, Start = 1024 };
+        s.Add([(live, [new Extent(1024, a.Length)]), (gone, [new Extent(1024, a.Length)])]);
+        foreach (var c in new[] { live, gone })
+            s.SetCheck(c.Id, CheckState.FullPassed, "통과", "시험", null, false);
+        s.MarkOnLive(Engine.PhotoRec); // 검사가 먼저 끝났어도 결론은 같다
+        Assert.Equal([Shown.Passed, Shown.Unknown], b.List().Select(c => c.Shown));
+    }
+
+    [Fact]
+    public void 큰_설명_조각을_되풀이해_베끼게_만든_사진도_한도에서_멈춘다()
+    {
+        // 섹터마다 JPEG이 시작하고, 모두 64KB짜리 MPF 조각이 이어지는 한 줄로 모인다. 창에 다 들어가므로 새로 읽는 것은 없다.
+        const int size = 16 << 20, step = 65536;
+        var d = new byte[size];
+        for (int at = 0; at < step; at += 512)
+        {
+            int len = step - at - 4;
+            byte[] head = [0xFF, 0xD8, 0xFF, 0xE1, (byte)(len >> 8), (byte)len];
+            head.CopyTo(d, at);
+        }
+
+        for (int at = step; at + step + 4 <= size; at += step)
+        {
+            // 조각 길이는 65535까지라, 짧은 조각 하나를 더해 64KB를 맞춘다
+            ((byte[])[0xFF, 0xE2, 0xFF, 0xF0, .. "MPF\0"u8]).CopyTo(d, at);
+            ((byte[])[0xFF, 0xFE, 0, 12]).CopyTo(d, at + 2 + 0xFFF0);
+        }
+
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        var many = new byte[8][].Select(_ => d).SelectMany(x => x).ToArray(); // 같은 것을 여덟 번. 한도는 1GB
+        var r = new StructureScan(From(many), many.Length).Run(Known, null, default);
+        Assert.True(t.Elapsed < TimeSpan.FromSeconds(30), t.Elapsed.ToString());
+        Assert.True(r.Limited);
+    }
+
+    [EngineFact]
+    public async Task 저장하는_동안_검색이_돌았으면_작업을_지우라고_권하지_않는다()
+    {
+        using var t = new Temp();
+        File.WriteAllBytes(t["d.img"], Disk(4 << 20, (1 << 20, Samples.Jpeg(1)), (2 << 20, Samples.Png(2))));
+        await using var j = RecoveryJob.Create(Lab.Engines, new DiskLocator(), new DeviceCatalog(), t["w"], JobPlan.ForImage(t["d.img"], Situation.Formatted, All));
+        await j.DeepAsync(All);
+        var ids = j.Store.Ids(new Filter { DeletedOnly = true });
+        Task<SaveResult>? save = null;
+        EngineProcess.Late.Value = () =>
+        {
+            EngineProcess.Late.Value = null;
+            save = j.SaveAsync(t["out"], [], new SaveOptions(), null, default); // 찾는 도중에 시작한 저장
+            return Task.CompletedTask;
+        };
+        try
+        {
+            await j.DeepAsync(All);
+        }
+        finally
+        {
+            EngineProcess.Late.Value = null;
+        }
+
+        await save!;
+        Assert.False(j.SuggestDelete);
+        Assert.Equal(SaveEnd.Completed, (await j.SaveAsync(t["out2"], j.Store.Ids(new Filter { DeletedOnly = true }), new SaveOptions(), null, default)).End);
+        Assert.True(j.SuggestDelete); // 다 찾은 뒤에 모두 저장하면 권한다
+    }
+
     // ── 규칙 2: 원본이 있는 디스크에 저장하지 않는다 ──
     [Fact]
     public void 디스크를_어떻게_섞어_꽂아도_원본이_있는_곳에는_한_파일도_만들지_않는다()
