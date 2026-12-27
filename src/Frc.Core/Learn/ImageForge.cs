@@ -262,6 +262,23 @@ public sealed class ImageForge : IDisposable
     }
 
     readonly Dictionary<string, Item> _gone = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>파일의 내용이 이미지의 어느 바이트에 놓였는지. 채점의 정답은 결과가 아니라 이 자리에서 나온다.</summary>
+    public List<(long Start, long Length)> Where(string path, long size)
+    {
+        var runs = new List<(long Start, long Length)>();
+        foreach (uint c in (_files.GetValueOrDefault(path) ?? _gone[path]).Clusters)
+        {
+            long n = Math.Min(_cluster, size);
+            size -= n;
+            if (runs.Count > 0 && runs[^1].Start + runs[^1].Length == Where(c))
+                runs[^1] = (runs[^1].Start, runs[^1].Length + n);
+            else
+                runs.Add((Where(c), n));
+        }
+
+        return runs;
+    }
+
     /// <summary>지운 파일이 있던 자리의 앞부분을 다른 내용으로 덮는다. 새 파일이 그 자리를 다시 쓴 상황이다. 새 파일의 이름은 남기지 않는다.</summary>
     public void Overwrite(string deleted, ReadOnlySpan<byte> data) => Put(_gone[deleted].Clusters.Take((data.Length + _cluster - 1) / _cluster).ToList(), data);
     void Entry(Dir d, string name, byte attr, List<uint> c, long size, bool contiguous)

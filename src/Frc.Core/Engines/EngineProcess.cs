@@ -32,6 +32,8 @@ public sealed record EngineSpec(string Exe, IReadOnlyList<string> Args, string W
 public sealed record EngineResult(EngineEnd End, uint ExitCode, TimeSpan Took, string StdErr, long ReadBytes, long WroteBytes)
 {
     public bool Ok => End == EngineEnd.Completed;
+    /// <summary>엔진이 가장 많이 쓴 메모리. 채점 때 잰다.</summary>
+    public long PeakMemory { get; init; }
 
     public string Describe() => End switch
     {
@@ -155,7 +157,7 @@ public static class EngineProcess
             if (forced == EngineEnd.Failed && readError is not null and not OperationCanceledException)
                 throw readError;
             EngineEnd end = forced ?? (code == 0 ? EngineEnd.Completed : full ? EngineEnd.OutOfMemory : code >= 0xC0000000 ? EngineEnd.Crashed : EngineEnd.Failed);
-            return new EngineResult(end, code, clock.Elapsed, err, (long)acc.Io.ReadBytes, (long)acc.Io.WriteBytes);
+            return new EngineResult(end, code, clock.Elapsed, err, (long)acc.Io.ReadBytes, (long)acc.Io.WriteBytes) { PeakMemory = (long)lim.PeakJob };
         }
     }
 
