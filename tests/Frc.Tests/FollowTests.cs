@@ -1,0 +1,399 @@
+using System.Text;
+using HackNyang.Frc.Carve;
+using HackNyang.Frc.Check;
+using HackNyang.Frc.Engines;
+using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Lab.Bench;
+using HackNyang.Frc.Store;
+
+namespace HackNyang.Frc.Tests;
+
+/// <summary>구조를 따라가며 찾기와, PhotoRec의 결과에 합치는 규칙.</summary>
+public class FollowTests
+{
+    static readonly HashSet<string> Known = ["jpg", "png", "gif", "pdf", "zip"];
+    static readonly FileKind[] All = Enum.GetValues<FileKind>();
+    static ReadAt From(byte[] d) => (o, into) =>
+    {
+        int n = (int)Math.Min(into.Length, d.Length - o);
+        d.AsSpan((int)o, n).CopyTo(into);
+        return n;
+    };
+
+    /// <summary>파일을 정한 섹터에 놓은 이미지. 나머지는 잡음이다.</summary>
+    static byte[] Disk(int size, params (int At, byte[] Data)[] files)
+    {
+        var b = Samples.Bytes(size, 99);
+        foreach (var (at, d) in files)
+            d.CopyTo(b, at);
+        return b;
+    }
+
+    static IEnumerable<Made> Variety(int seed, int n)
+    {
+        var make = new Making(new Random(seed), []);
+        return Enumerable.Range(0, n).Select(_ => make.Any()).Where(m => m.Data.Length > 0 && m.Ext is not ("bmp" or "tif" or "wav" or "txt"));
+    }
+
+    [Fact]
+    public void 온갖_모양의_파일을_어디에_놓아도_진짜_끝을_찾는다()
+    {
+        int n = 0;
+        foreach (var m in Variety(5, 300))
+            foreach (int at in new[] { 512, Window.Block - 512, Window.Block - m.Data.Length / 512 / 2 * 512 }) // 덩어리 경계에 걸친 자리도 본다
+            {
+                if (at < 512)
+                    continue;
+                var r = new StructureScan(From(Disk(at + m.Data.Length + 5000, (at, m.Data))), at + m.Data.Length + 5000).Run(Known, null, default);
+                var s = Assert.Single(r.Shapes, s => s.Start == at);
+                Assert.True(s.Ext == m.Ext, $"{m.What}: {s.Ext}");
+                Assert.True(s.Ends.Contains(at + m.Data.Length), $"{m.What} {m.Data.Length} 자리 {at}: {string.Join(",", s.Ends.Select(e => e - at))}");
+                Assert.True(m.What == "두 장 묶음 사진" || m.Ext == "pdf" ? s.Ends.Count <= 2 : s.Ends.Count == 1);
+                Assert.False(r.Limited);
+                n++;
+            }
+
+        Assert.True(n > 600, n.ToString());
+    }
+
+    [Fact]
+    public void 일부러_비싸게_만든_내용에도_정한_만큼만_일하고_끝난다()
+    {
+        foreach (var (name, d) in Chaos.Costly(8 << 20))
+        {
+            var (took, mem, _) = Chaos.Scan(d);
+            Assert.True(took < TimeSpan.FromSeconds(40) && mem < 300L << 20, $"{name}: {took} {mem >> 20}MB");
+        }
+    }
+
+    [Fact]
+    public void 못_읽은_곳은_적어_두고_나머지는_찾는다()
+    {
+        byte[] a = Samples.Jpeg(1), b = Samples.Png(2);
+        var d = Disk(3 << 20, (512, a), (2 << 20, b));
+        var r = new StructureScan((o, into) => o < (1 << 20) + 65536 && o + into.Length > 1 << 20 ? throw new IOException("읽기 오류") : From(d)(o, into), d.Length).Run(Known, null, default);
+        Assert.Equal([512L, 2 << 20], r.Shapes.Select(s => s.Start));
+        Assert.Equal(new Extent(1 << 20, 65536), Assert.Single(r.Unread));
+        Assert.Throws<SourceLostException>(() => new StructureScan((_, _) => throw new SourceLostException("끊김"), d.Length).Run(Known, null, default)); // 장치가 사라진 것은 빈 자리로 치지 않는다
+    }
+
+    // ── 합치기 ──
+    sealed record Bed(Temp T, Workspace Ws, SourceReader Src, Extractor X, Checker C) : IDisposable
+    {
+        public static Bed Make(byte[] disk)
+        {
+            var t = new Temp();
+            File.WriteAllBytes(t["d.img"], disk);
+            var ws = Lab.Workspace(t["d.img"], t["w"]);
+            var src = SourceReader.OpenImage(t["d.img"]);
+            var x = new Extractor(null!, src, ws);
+            return new(t, ws, src, x, new Checker(null!, x, ws));
+        }
+
+        /// <summary>PhotoRec이 이렇게 꺼냈다고 치고 목록에 올린다.</summary>
+        public Candidate PhotoRec(string name, long at, byte[] data)
+        {
+            string rel = $@"engine\{name}";
+            File.WriteAllBytes(Ws.Full(rel), data);
+            var c = new Candidate { Engine = Engine.PhotoRec, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = data.Length, Start = at, Stage = rel };
+            Ws.Store.Add([(c, [new Extent(at, data.Length)])]);
+            return c;
+        }
+
+        public Task<FollowResult> Follow(params Extent[] unread) => new FollowUp(Src, Ws, C).RunAsync(All, null, default, unread);
+        public List<Candidate> List() => Ws.Store.Many(Ws.Store.Ids(new Filter()));
+        public byte[] Bytes(Candidate c) => File.ReadAllBytes(Ws.Full(c.Stage!));
+        public void Dispose()
+        {
+            Src.Dispose();
+            Ws.Dispose();
+            T.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task PhotoRec이_못_찾은_것은_검사를_통과할_때만_더한다()
+    {
+        byte[] good = Samples.Jpeg(1), broken = Samples.Png(2), zip = Samples.Docx();
+        broken.AsSpan(broken.Length / 2, 300).Clear();
+        using var b = Bed.Make(Disk(1 << 20, (1024, good), (300 * 1024, broken), (600 * 1024, zip)));
+        var r = await b.Follow();
+        Assert.Equal((CarveEnd.Completed, 2L, 0L), (r.End, r.Added, r.Replaced));
+        var all = b.List();
+        Assert.Equal([Lab.Sha(good), Lab.Sha(zip)], all.Select(c => Lab.Sha(b.Bytes(c))));
+        Assert.All(all, c => Assert.Equal((Engine.Structure, Shown.Passed, Lab.Sha(b.Bytes(c))), (c.Engine, c.Shown, c.Sha256)));
+        Assert.Equal(".docx", all[1].Extension);
+    }
+
+    [Fact]
+    public async Task 같은_자리의_같은_파일은_한_번만_보인다()
+    {
+        byte[] a = Samples.Jpeg(1), p = Samples.Pdf(1);
+        using var b = Bed.Make(Disk(1 << 20, (1024, a), (400 * 1024, p)));
+        var x = b.PhotoRec("f0000002.jpg", 1024, a);
+        var y = b.PhotoRec("f0000800.pdf", 400 * 1024, p[..^1]); // 끝 줄바꿈 하나 차이는 PhotoRec을 믿는다
+        await b.Follow();
+        Assert.Equal([x.Id, y.Id], b.List().Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task 잘렸거나_덧붙은_것은_통과한_것으로_바꾸고_고른_표시를_옮긴다()
+    {
+        byte[] a = Samples.Jpeg(1), z = Samples.Docx();
+        var disk = Disk(1 << 20, (1024, a), (400 * 1024, z));
+        using var b = Bed.Make(disk);
+        var padded = b.PhotoRec("b0000002.jpg", 1024, disk[1024..(1024 + a.Length + 900)]);
+        b.PhotoRec("b0000800.zip", 400 * 1024, disk[(400 * 1024)..(700 * 1024)]);
+        b.Ws.Store.Select([padded.Id], true);
+        var r = await b.Follow();
+        Assert.Equal((0L, 2L, 0L), (r.Added, r.Replaced, r.Both));
+        var all = b.List();
+        Assert.Equal([Lab.Sha(a), Lab.Sha(z)], all.Select(c => Lab.Sha(b.Bytes(c))));
+        Assert.Equal([true, false], all.Select(c => c.Selected));
+    }
+
+    [Fact]
+    public async Task 가릴_수_없으면_둘_다_남기고_까닭을_적는다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        byte[] longer = [.. a, .. new byte[700]]; // PhotoRec이 멀쩡하다고 본 이름(f)이고 검사도 통과한다
+        using var b = Bed.Make(Disk(1 << 20, (1024, longer)));
+        b.PhotoRec("f0000002.jpg", 1024, longer);
+        var r = await b.Follow();
+        Assert.Equal((1L, 0L, 1L), (r.Added, r.Replaced, r.Both));
+        var all = b.List();
+        Assert.Equal(2, all.Count);
+        Assert.All(all, c => Assert.Contains("가릴 수 없어 둘 다", c.Reason));
+        Assert.All(all, c => Assert.Equal(2, c.GroupSize));
+    }
+
+    [Fact]
+    public async Task PhotoRec이_맞힌_것은_어떤_경우에도_빠지지_않는다()
+    {
+        // 여러 파일을 놓고, PhotoRec이 그 가운데 아무것이나 똑같이, 짧게, 길게 꺼냈다고 친다.
+        var rnd = new Random(3);
+        for (int round = 0; round < 12; round++)
+        {
+            var files = Variety(100 + round, 14).Where(m => m.Data.Length < 200_000).ToList();
+            var disk = Samples.Bytes(files.Sum(f => f.Data.Length + 4096) + 100_000, round);
+            var spots = new List<(int At, Made M)>();
+            int at = 512;
+            foreach (var m in files)
+            {
+                m.Data.CopyTo(disk, at);
+                spots.Add((at, m));
+                at = (at + m.Data.Length + 511) / 512 * 512 + rnd.Next(4) * 512;
+            }
+
+            using var b = Bed.Make(disk);
+            var exact = new List<string>();
+            foreach (var (p, m) in spots)
+                switch (rnd.Next(4))
+                {
+                    case 0:
+                        b.PhotoRec($"f{p / 512:D7}.{m.Ext}", p, m.Data);
+                        exact.Add(Lab.Sha(m.Data));
+                        break;
+                    case 1:
+                        b.PhotoRec($"b{p / 512:D7}.{m.Ext}", p, disk[p..Math.Min(disk.Length, p + m.Data.Length + rnd.Next(1, 3000))]);
+                        break;
+                    case 2:
+                        b.PhotoRec($"f{p / 512:D7}.{m.Ext}", p, m.Data[..rnd.Next(1, m.Data.Length)]);
+                        break;
+                }
+
+            await b.Follow();
+            var now = b.List();
+            var have = now.Select(c => Lab.Sha(b.Bytes(c))).ToList();
+            Assert.All(exact, s => Assert.Single(have, s));
+            Assert.All(spots, s => Assert.Contains(Lab.Sha(s.M.Data), have)); // 온전한 파일은 모두 있어야 한다
+            Assert.Equal(now.Count, now.Select(c => (c.Start, Lab.Sha(b.Bytes(c)))).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public async Task 온전한_파일_속에_든_것과_지금_있는_파일은_따로_보이지_않는다()
+    {
+        byte[] inner = Samples.Jpeg(1);
+        byte[] zip = Aligned(inner, out int at);
+        Assert.Equal(0, at % 512);
+        byte[] live = Samples.Png(5);
+        using var b = Bed.Make(Disk(1 << 20, (1024, zip), (600 * 1024, live)));
+        b.Ws.Store.AddLive([new Extent(600 * 1024, live.Length)]);
+        await b.Follow();
+        Assert.Equal(Lab.Sha(zip), Lab.Sha(b.Bytes(Assert.Single(b.List()))));
+        // 바깥 것이 깨졌으면 속의 것이라도 되살린다
+        zip[^30] ^= 0xFF;
+        using var c = Bed.Make(Disk(1 << 20, (1024, zip)));
+        await c.Follow();
+        Assert.Equal(Lab.Sha(inner), Lab.Sha(c.Bytes(Assert.Single(c.List()))));
+    }
+
+    /// <summary>안에 든 사진이 마침 섹터의 처음에서 시작하는 ZIP.</summary>
+    static byte[] Aligned(byte[] inner, out int at)
+    {
+        for (int pad = 1; ; pad++)
+        {
+            using var m = new MemoryStream();
+            using (var z = new System.IO.Compression.ZipArchive(m, System.IO.Compression.ZipArchiveMode.Create, true))
+                foreach (var (n, d) in new[] { ("a.bin", Samples.Bytes(pad, 1)), ("b.jpg", inner) })
+                {
+                    using var s = z.CreateEntry(n, System.IO.Compression.CompressionLevel.NoCompression).Open();
+                    s.Write(d);
+                }
+
+            byte[] b = m.ToArray();
+            at = b.AsSpan().IndexOf(inner);
+            if (at > 0 && at % 512 == 0)
+                return b;
+        }
+    }
+
+    [Fact]
+    public async Task 읽지_못한_자리가_든_파일은_내놓지_않고_자리가_모자라면_멈춘다()
+    {
+        byte[] a = Samples.Jpeg(1), z = Samples.Docx();
+        using var b = Bed.Make(Disk(1 << 20, (1024, a), (600 * 1024, z)));
+        await b.Follow(new Extent(1024 + a.Length / 2, 512));
+        Assert.Equal(Lab.Sha(z), Lab.Sha(b.Bytes(Assert.Single(b.List()))));
+        using var c = Bed.Make(Disk(1 << 20, (1024, a), (600 * 1024, z)));
+        int asked = 0;
+        var r = await new FollowUp(c.Src, c.Ws, c.C) { Free = () => asked++ == 0 ? 1L << 40 : 1L << 30 }.RunAsync(All, null, default, []);
+        Assert.Equal(CarveEnd.OutOfSpace, r.End);
+        Assert.Single(c.List());
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        Assert.Equal(CarveEnd.Cancelled, (await new FollowUp(c.Src, c.Ws, c.C).RunAsync(All, null, stop.Token, [])).End);
+    }
+
+    // ── 검사 ──
+    [Fact]
+    public void GIF는_끝까지_따라가_본_것만_통과한다()
+    {
+        var gifs = Variety(9, 400).Where(m => m.Ext == "gif").Select(m => m.Data).ToList();
+        Assert.True(gifs.Count > 20);
+        var r = new Random(4);
+        foreach (var g in gifs)
+        {
+            Assert.Equal(CheckState.FullPassed, GifCheck.Run(g).State);
+            for (int i = 0; i < 20; i++)
+                Assert.NotEqual(CheckState.FullPassed, GifCheck.Run(g[..r.Next(0, g.Length)]).State);
+            Assert.NotEqual(CheckState.FullPassed, GifCheck.Run([.. g, 1, 2, 3]).State);
+        }
+    }
+
+    [Fact]
+    public void 뒤에_이어져야_할_사진이_없으면_통과라고_하지_않는다()
+    {
+        foreach (var m in Variety(21, 1200).Where(m => m.What == "두 장 묶음 사진"))
+        {
+            Assert.Equal(CheckState.FullPassed, JpegCheck.Run(m.Data).State);
+            int first = m.Data.Length - m.Inner[0].Length;
+            var r = JpegCheck.Run(m.Data[..first]);
+            Assert.Equal(Shown.Unknown, Candidate.Of(r.State));
+            Assert.Contains("뒤에 이어져야 할 사진", r.Reason);
+        }
+    }
+
+    [Fact]
+    public void 큰_사진이_멀쩡해도_미리보기나_설명_글이_깨졌으면_통과라고_하지_않는다()
+    {
+        int n = 0;
+        foreach (var m in Variety(22, 600).Where(m => m.What is "미리보기가 든 사진" or "긴 주석이 든 사진" && m.Data.Length > 4000))
+        {
+            var d = (byte[])m.Data.Clone();
+            int at = m.Inner.Count > 0 ? d.AsSpan().IndexOf(m.Inner[0]) + m.Inner[0].Length / 2 : d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 300;
+            if (m.Inner.Count == 0 && (d[d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 2] << 8) < 1024)
+                continue;
+            Assert.Equal(CheckState.FullPassed, JpegCheck.Run(d).State);
+            d.AsSpan(at, 200).Clear();
+            Assert.Equal(Shown.Unknown, Candidate.Of(JpegCheck.Run(d).State));
+            n++;
+        }
+
+        Assert.True(n > 20, n.ToString());
+        var zip = Variety(23, 600).First(m => m.What == "설명이 붙은 ZIP" && m.Data.Length > 3000 && m.Data[^900] == 'x').Data;
+        Assert.Equal(CheckState.FullPassed, ZipCheck.Run(new MemoryStream(zip), ".zip", default).State);
+        zip.AsSpan(zip.Length - 800, 512).Clear();
+        Assert.Equal(Shown.Unknown, Candidate.Of(ZipCheck.Run(new MemoryStream(zip), ".zip", default).State));
+    }
+
+    [Fact]
+    public async Task 이름이_짧게_줄어든_문서를_깨졌다고_하지_않는다()
+    {
+        byte[] doc = Samples.Docx();
+        using var b = Bed.Make(Disk(1 << 20, (1024, doc)));
+        var c = new Candidate { Engine = Engine.Tsk, Name = "_~1.DOC", Deleted = true, Size = doc.Length, Start = 1024 };
+        b.Ws.Store.Add([(c, [new Extent(1024, doc.Length)])]);
+        var r = await b.C.CheckAsync(c, true, null, default);
+        Assert.Equal(CheckState.FullPassed, r.State);
+        Assert.Contains(".docx", r.Reason);
+        Assert.Equal(Shown.Passed, b.Ws.Store.Find(c.Id)!.Shown);
+    }
+
+    [Fact]
+    public async Task 고른_뒤에_목록에서_바뀐_파일을_말없이_빼지_않는다()
+    {
+        byte[] a = Samples.Jpeg(1);
+        using var b = Bed.Make(Disk(1 << 20, (1024, a)));
+        var c = b.PhotoRec("f0000002.jpg", 1024, a);
+        var r = await new Saver(b.X, b.Ws).SaveAsync(b.T["out"], [c.Id, 999], new SaveOptions(), null, default);
+        Assert.Equal((2, 1), (r.Items.Count, r.Failed));
+        Assert.Contains("다시 골라", r.Items.Single(i => i.Id == 999).Problem);
+    }
+
+    // ── 채점의 끝내는 값 ──
+    [Fact]
+    public void 채점은_거짓_통과가_아니어도_나빠지면_실패로_끝난다()
+    {
+        static Report R(Action<Report>? change = null)
+        {
+            var r = new Report { Set = "a", Images = 3, Formats = { ["jpg"] = new Tally { Findable = 10, Same = 8, Both = 9 }, ["png"] = new Tally { Findable = 4, Same = 4, Both = 4 } } };
+            change?.Invoke(r);
+            return r;
+        }
+
+        Assert.Empty(Arena.Judge(R(), null));
+        Assert.Empty(Arena.Judge(R(), R()));
+        Assert.Empty(Arena.Judge(R(r => r.Formats["jpg"].Same++), R()));
+        var worse = new Action<Report>[]
+        {
+            r => r.Images = 0,
+            r => r.Formats.Clear(),
+            r => r.SourceChanged = 1,
+            r => r.Unfinished = 1,
+            r => r.FalsePass = 1,
+        };
+        Assert.All(worse, w => Assert.NotEmpty(Arena.Judge(R(w), null)));
+        var less = new Action<Report>[]
+        {
+            r => { r.Formats["jpg"].Same--; r.Formats["png"].Same++; }, // 모두 합치면 같아도 한 형식이 줄면 실패다
+            r => r.Formats["png"].Both--,
+            r => r.Formats["png"].SuspectRight++,
+            r => r.Formats.Remove("png"),
+            r => r.Unknown++,
+            r => r.Twice++,
+            r => r.Set = "b"
+        };
+        Assert.All(worse.Concat(less), w => Assert.NotEmpty(Arena.Judge(R(w), R())));
+    }
+}
+
+/// <summary>장애를 겹쳐 규칙을 깨 보는 시험의 짧은 판. 긴 판은 frc-lab chaos로 돌린다.</summary>
+public class ChaosTests
+{
+    [EngineFact]
+    public async Task 장애를_겹쳐도_규칙이_깨지지_않는다()
+    {
+        using var t = new Temp();
+        var clips = Making.Clips(Lab.Engines.Ffmpeg, t["clips"]);
+        var broken = new List<string>();
+        for (int seed = 1001; seed <= 1016; seed++)
+        {
+            var (b, story) = await Chaos.One(Lab.Engines, seed, t["c" + seed], clips, Lab.EngineRoot!);
+            broken.AddRange(b.Select(x => story + ": " + x));
+        }
+
+        Assert.True(broken.Count == 0, string.Join("\n", broken));
+    }
+}

@@ -131,7 +131,8 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
                 byte[] thumb = Wic(r.Next(40, 161), r.Next(30, 121));
                 return new("jpg", "미리보기가 든 사진", WithThumb(pic, thumb), [thumb]);
             case 2:
-                return new("jpg", "긴 주석이 든 사진", After(pic, Segment(0xFE, Noise(r.Next(1, 60_000)))), []);
+                // 설명 글은 글이다. 제조사 자료(APP4)는 아무 바이트나 들 수 있어 그 안에 끝 표시와 똑같은 두 바이트도 나온다.
+                return r.Next(2) == 0 ? new("jpg", "긴 주석이 든 사진", After(pic, Segment(0xFE, Words(r.Next(1, 40_000)))), []) : new("jpg", "제조사 자료가 든 사진", After(pic, Segment(0xE4, Noise(r.Next(1, 60_000)))), []);
             case 3:
                 // 휴대폰과 카메라가 쓰는 여러 장 묶음(MPF). 첫 사진 바로 뒤에 두 번째 사진이 붙고, 자리와 크기는 첫 사진의 APP2에 적힌다.
                 byte[] second = Wic(Math.Max(16, w / 2), Math.Max(16, h / 2));

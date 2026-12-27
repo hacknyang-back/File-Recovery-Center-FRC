@@ -7,5 +7,6 @@
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup><Using Include="System.IO" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Frc.Tests" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\..\src\Frc.Core\Frc.Core.csproj" /></ItemGroup>
 </Project>
