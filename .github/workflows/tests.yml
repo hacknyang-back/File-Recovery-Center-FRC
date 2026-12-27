@@ -69,7 +69,7 @@ jobs:
           }
           dotnet build tools/Frc.Lab -c Release -v quiet
           $out = "$env:RUNNER_TEMP\result.json"
-          $rest = @($env:BENCH -split ' ' | Where-Object { $_ })
+          $rest = @($env:BENCH -split ' ' | Where-Object { $_ } | ForEach-Object { $_ -replace '_', ' ' }) # 상황 이름의 빈칸은 _로 적는다
           $what = 'bench'
           if ($rest[0] -eq 'old') {
             $lab = tools\bench-old.ps1 -To "$env:RUNNER_TEMP\old" | Select-Object -Last 1
