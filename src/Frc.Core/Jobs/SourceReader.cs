@@ -29,7 +29,7 @@ public sealed class SourceReader : IDisposable
                 return _engineName;
             if (!IsDevice || !Path.StartsWith(@"\\.\", StringComparison.Ordinal))
                 return Path;
-            return Win32.Ioctl(_h, Win32.IOCTL_STORAGE_GET_DEVICE_NUMBER, [], 12) is { Length: >= 12 } n ? CygwinName(Path, BitConverter.ToInt32(n, 4), BitConverter.ToInt32(n, 8)) : CygwinName(Path, -1, -1);
+            return Win32.Ioctl(_h, Win32.IOCTL_STORAGE_GET_DEVICE_NUMBER, [], 12) is { Length: >= 12 } n && BitConverter.ToInt32(n, 0) == Win32.FILE_DEVICE_DISK ? CygwinName(Path, BitConverter.ToInt32(n, 4), BitConverter.ToInt32(n, 8)) : CygwinName(Path, -1, -1);
         }
     }
 
@@ -40,11 +40,12 @@ public sealed class SourceReader : IDisposable
     internal static string CygwinName(string path, int disk, int part)
     {
         if (disk is < 0 or > 127 || part is < 1 or > 15)
-            return "//./" + path[4..];
+            return PlainName(path);
         string letters = disk < 26 ? "" : ((char)('a' + disk / 26 - 1)).ToString();
         return $"/dev/sd{letters}{(char)('a' + disk % 26)}{part}";
     }
 
+    internal static string PlainName(string path) => "//./" + path[4..];
     public const string LostMessage = "원본 장치의 연결이 끊겼습니다.";
     /// <summary>장치 없음, 준비 안 됨, 연결 끊김처럼 "사라졌다"는 뜻의 Windows 오류. 읽기 오류(불량 섹터)와는 다르다.</summary>
     static bool MeansLost(int code) => code is 1167 or 21 or 55 or 433 or 1617 or 1006 or 6 or 2;

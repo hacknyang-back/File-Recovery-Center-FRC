@@ -95,6 +95,7 @@ public static class JobReport
         Row("원본을 연 방법", "읽기 전용으로 열었습니다. Windows가 장치를 연결하면서 스스로 바꾼 내용까지 막은 것은 아닙니다.");
         Row("복사본 SHA-256", store.Get("image_sha256"));
         Row("읽지 못한 곳", store.Get("image_bad"));
+        Row("정밀 검색이 보지 못한 곳", store.Get("deep_gaps"));
         Row("저장한 곳", r.Folder);
         Row("걸린 시간", Text.Took(r.Took));
         b.Append("</table>");

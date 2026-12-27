@@ -324,6 +324,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         {
             Store.Set("deep_end", "Running");
             Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");
+            Store.Set("deep_gaps", null);
             Store.Remove(Engine.PhotoRec, Engine.Structure);
         });
         // 파일은 목록 다음에 지운다. 거꾸로 하면 도중에 꺼졌을 때 파일이 없는 후보가 "검사 통과"로 남는다.
@@ -343,8 +344,11 @@ public sealed class RecoveryJob : IAsyncDisposable
         Store.MarkOnLive(Engine.PhotoRec);
         if (r.End == CarveEnd.Completed && Follow)
             r = await FollowAsync(r, kinds, ct).ConfigureAwait(false);
+        if (r.Gaps.Length > 0)
+            r = r with { Message = $"{r.Message} {r.Gaps}" };
         Deep = r;
         Store.Set("deep", r.Message);
+        Store.Set("deep_gaps", r.Gaps.Length > 0 ? r.Gaps : null);
         DeepTried = true;
         Store.Set("deep_end", r.End.ToString());
         Store.Set("saved_all", null); // 찾는 동안 저장한 것이 있어도, 그 뒤에 새로 찾은 것은 아직 보지 않았다
@@ -373,20 +377,29 @@ public sealed class RecoveryJob : IAsyncDisposable
             f = new(CarveEnd.EngineFailed, 0, 0, 0, false, false);
         }
 
-        long found = Math.Max(r.Found, Store.CountOf(new Filter { DeletedOnly = true, CarvedOnly = true }));
-        return r with
+        return After(r, f, why, Math.Max(r.Found, Store.CountOf(new Filter { DeletedOnly = true, CarvedOnly = true })));
+    }
+
+    /// <summary>두 단계의 끝을 한마디로. 앞 단계가 보지 못한 곳은 뒤 단계가 어떻게 끝나든 지우지 않는다.</summary>
+    internal static CarveResult After(CarveResult r, Carve.FollowResult f, string? why, long found) =>
+        r with
         {
             End = f.End,
             Found = found,
+            Gaps = string.Join(' ', new[]
+            {
+                r.Gaps,
+                f.Holes ? "장치에서 읽지 못한 곳이 있어, 그 자리에 있던 파일은 찾지 못했을 수 있습니다." : "",
+                f.Limited ? "내용이 매우 복잡해 일부는 끝까지 따라가 보지 못했습니다." : ""
+            }.Where(x => x.Length > 0)),
             Message = f.End switch
             {
-                CarveEnd.Completed => r.Message + (f.Holes ? " 장치에서 읽지 못한 곳이 있어, 그 자리에 있던 파일은 찾지 못했을 수 있습니다." : "") + (f.Limited ? " 내용이 매우 복잡해 일부는 끝까지 따라가 보지 못했습니다." : ""),
+                CarveEnd.Completed => r.Message,
                 CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색의 마지막 확인을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
                 CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
                 _ => $"정밀 검색의 마지막 확인을 끝까지 하지 못했습니다. {why} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다."
             }
         };
-    }
 
     /// <summary>복사할 때 장치에서 읽지 못해 0으로 채운 자리.</summary>
     List<Extent> Unread() => [.. (Store.Get("image_bad") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('+')).Select(p => new Extent(long.Parse(p[0]), long.Parse(p[1])))];

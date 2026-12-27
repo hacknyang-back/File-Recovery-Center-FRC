@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using HackNyang.Frc.App;
+using HackNyang.Frc.App.Pages;
 using HackNyang.Frc.Engines;
 using HackNyang.Frc.Jobs;
 using HackNyang.Frc.Safety;
@@ -22,6 +24,7 @@ public sealed class VolumeTheoryAttribute : TheoryAttribute
 /// 2026-12-27 v0.1.4의 정밀 검색이 진짜 USB에서 시작하자마자 실패했다. PhotoRec(Cygwin)이 \\.\F:라는 이름을 열지 못했다.
 /// 이미지 파일로 하는 시험은 이 이름을 한 번도 쓰지 않아 모두 통과했다. 그래서 여기서는 Windows가 붙인 진짜 볼륨을 제품과 같은 길로 연다.
 /// </summary>
+[Collection("ui")]
 public class RealVolumeTests
 {
     const char Letter = 'V';
@@ -60,6 +63,7 @@ public class RealVolumeTests
 
     [VolumeTheory]
     [InlineData(null)] // 제품이 고른 이름
+    [InlineData("/dev/sddx15")] // 지은 이름이 열리지 않으면 드라이브 글자로 다시 해 본다
     [InlineData("//./V:")] // 번호가 없는 장치에서 쓰는 이름. 끝부분이 빠진다
     [InlineData(@"\\.\V:")] // v0.1.4가 쓰던 이름. 이것이 실패해야 이 시험이 결함을 알아챈다는 뜻이다
     public async Task 진짜_볼륨에서_정밀_검색을_끝까지_한다(string? name)
@@ -93,10 +97,10 @@ public class RealVolumeTests
             if (name is null)
             {
                 Assert.Matches("^/dev/sd[a-z]+[0-9]+$", v.Used);
-                Assert.DoesNotContain("맨 끝", r.Message); // 끝까지 다 봤다
+                Assert.Equal("", r.Gaps); // 끝까지 다 봤다
             }
             else
-                Assert.Contains("맨 끝", r.Message);
+                Assert.Contains("맨 끝", r.Gaps);
         }
         finally
         {
@@ -132,7 +136,69 @@ public class RealVolumeTests
             var r = await j.DeepAsync([FileKind.Photo]);
             Assert.True(r.End == CarveEnd.Completed, r.Message);
             Assert.Equal(seen == "short", r.Message.Contains($"맨 끝 {Text.Size(2 << 20)}"));
-            Assert.Equal(r.Message, j.View.Get("deep")); // 화면과 다음에 다시 열 때 보이는 말
+            Assert.Equal(r.Message, j.View.Get("deep"));
+            Assert.Equal(seen == "short", JobReport.Html(j.Plan, j.Store, new SaveResult(SaveEnd.Completed, t["out"], [], TimeSpan.Zero, null), DateTime.Now, false).Contains("맨 끝"));
         }
+    }
+
+    /// <summary>말을 만들어 놓고 보여 주지 않으면 없는 것과 같다. 결과 화면에 적혀 있고, 다시 열어도 그대로인지 본다.</summary>
+    [EngineFact]
+    public Task 보지_못한_끝부분을_결과_화면에_계속_적어_둔다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        var d = new byte[8 << 20];
+        Samples.Jpeg(1).CopyTo(d, 1 << 20);
+        File.WriteAllBytes(t["whole.img"], d);
+        File.WriteAllBytes(t["short.img"], d[..(6 << 20)]);
+        var v = new Shorter(t["whole.img"], t["short.img"]);
+        var s = Ui0.Open(t);
+        var job = await Task.Run(() => RecoveryJob.Create(Lab.Engines, s.Host.Locator, v, t["w"], JobPlan.ForDevice(v.Card, v.Card.Volumes[0], Situation.Formatted, Method.Direct, [FileKind.Photo])));
+        job.Store.Set("quick", "x");
+        s.Host.Attach(job);
+        s.Go(new SearchPage(s));
+        s.RunDeep();
+        await Ui0.Until(() => s.Current is ResultPage && Ui0.Words(s).Contains("맨 끝"), "결과 화면의 알림");
+        s.Go(new HomePage(s));
+        await Ui0.Idle();
+        Assert.DoesNotContain("맨 끝", Ui0.Words(s));
+        s.Go(new ResultPage(s)); // 다시 열었을 때
+        await Ui0.Until(() => Ui0.Words(s).Contains("맨 끝"), "다시 연 결과 화면의 알림");
+        // 다른 화면에 있을 때 끝나면 창으로 알린다
+        s.Go(new HomePage(s));
+        s.RunDeep();
+        await Ui0.Until(() => s.DialogOpen, "알림 창");
+        Assert.Contains("맨 끝", Ui0.Words(s));
+        await Ui0.Click(s, "Dialog0");
+    });
+
+    [Theory]
+    [InlineData(CarveEnd.Completed)]
+    [InlineData(CarveEnd.OutOfSpace)]
+    [InlineData(CarveEnd.EngineFailed)]
+    [InlineData(CarveEnd.Cancelled)]
+    public void 마지막_확인이_어떻게_끝나도_앞에서_못_본_곳을_잊지_않는다(CarveEnd end)
+    {
+        var first = new CarveResult(CarveEnd.Completed, new EngineResult(EngineEnd.Completed, 0, TimeSpan.Zero, "", 0, 0), 1, 0, "끝났습니다.") { Gaps = "맨 끝을 못 봤습니다." };
+        var r = RecoveryJob.After(first, new Carve.FollowResult(end, 0, 0, 0, true, true), null, 1);
+        Assert.Equal(end, r.End);
+        Assert.StartsWith("맨 끝을 못 봤습니다. 장치에서 읽지 못한 곳", r.Gaps);
+        Assert.Contains("복잡해", r.Gaps);
+    }
+
+    /// <summary>엔진이 원본보다 큰 것을 봤다면 다른 장치를 연 것이다. 거기서 나온 것을 이 장치의 파일이라고 보여 주지 않는다.</summary>
+    [EngineFact]
+    public async Task 엔진이_다른_장치를_열었으면_그_결과를_버린다()
+    {
+        using var t = new Temp();
+        var d = new byte[16 << 20];
+        Samples.Jpeg(1).CopyTo(d, 1 << 20);
+        File.WriteAllBytes(t["other.img"], d);
+        File.WriteAllBytes(t["mine.img"], new byte[8 << 20]);
+        var v = new Shorter(t["mine.img"], t["other.img"]);
+        await using var j = RecoveryJob.Create(Lab.Engines, new FakeLocator(p => FakeLocator.On(0, p)), v, t["work"], JobPlan.ForDevice(v.Card, v.Card.Volumes[0], Situation.Formatted, Method.Direct, [FileKind.Photo]));
+        var r = await j.DeepAsync([FileKind.Photo]);
+        Assert.Equal(CarveEnd.EngineFailed, r.End);
+        Assert.Contains("다른 곳을 연", r.Message);
+        Assert.Equal(0, j.Store.Count());
     }
 }

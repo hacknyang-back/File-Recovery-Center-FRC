@@ -414,7 +414,7 @@ public sealed class ResultPage : Page
             var r = await Task.Run(() =>
             {
                 var q = _job.Queries;
-                return (Ids: q.Ids(f, sort, desc), Counts: q.Counts(b.DeletedOnly), Tree: tree ? Plant(q, b, view) : null, Guess: q.Get("guessed_names") == "1", Zero: q.AllZero(), Total: q.Count(), Made: 0);
+                return (Ids: q.Ids(f, sort, desc), Counts: q.Counts(b.DeletedOnly), Tree: tree ? Plant(q, b, view) : null, Guess: q.Get("guessed_names") == "1", Zero: q.AllZero(), Total: q.Count(), Gaps: q.Get("deep_gaps"));
             });
             if (n != _seq)
                 return;
@@ -427,7 +427,7 @@ public sealed class ResultPage : Page
             }
 
             Chips(r.Counts);
-            Notes(r.Guess, r.Zero, r.Counts);
+            Notes(r.Guess, r.Zero, r.Counts, r.Gaps);
             Empty(r.Ids.Length, r.Total);
             _fresh.Shown(false);
             if (keep is { } k && Array.IndexOf(r.Ids, k) is >= 0 and var at)
@@ -532,7 +532,7 @@ public sealed class ResultPage : Page
         One(Shown.Unknown, c.U);
     }
 
-    void Notes(bool guess, long zero, (long P, long S, long U) c)
+    void Notes(bool guess, long zero, (long P, long S, long U) c, string? gaps)
     {
         var col = new StackPanel();
         long all = c.P + c.S + c.U;
@@ -544,6 +544,8 @@ public sealed class ResultPage : Page
 
         if (zero > 0 && zero * 10 >= all * 3)
             col.Children.Add(Ui.Note($"찾은 파일 중 {Text.Count(zero)}개는 이름만 있고 내용이 모두 0입니다. " + (_job.Plan.Ssd ? "SSD가 지운 자리를 이미 정리했을 가능성이 있습니다. 그렇다면 정밀 검색으로도 찾기 어렵습니다." : "그 자리가 이미 비워졌을 가능성이 있습니다."), "Suspect").At(t: 8));
+        if (gaps is { Length: > 0 })
+            col.Children.Add(Ui.Note("정밀 검색이 보지 못한 곳이 있습니다. " + gaps, "Suspect").At(t: 8));
         if (guess)
             col.Children.Add(Ui.Say("이 장치에서는 파일 이름과 내용의 연결이 추정입니다. 중요한 파일은 열어서 확인해 주세요.", 13, "Sub").At(t: 6));
         _notes.Child = col;

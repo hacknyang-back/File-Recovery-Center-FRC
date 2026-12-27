@@ -21,7 +21,14 @@ public enum CarveEnd
     EngineFailed
 }
 
-public sealed record CarveResult(CarveEnd End, EngineResult Engine, long Found, long NotPublished, string Message);
+public sealed record CarveResult(CarveEnd End, EngineResult Engine, long Found, long NotPublished, string Message)
+{
+    /// <summary>끝까지 갔어도 보지 못한 곳. 빈 글자면 없다. 화면과 보고서가 끝난 뒤에도 계속 보여 준다.</summary>
+    public string Gaps { get; init; } = "";
+    /// <summary>엔진이 원본을 열기는 했는지. 열지도 못했으면 다른 이름으로 다시 해 볼 수 있다.</summary>
+    internal bool Opened { get; init; } = true;
+}
+
 /// <summary>
 /// PhotoRec으로 파일 모양을 찾아 꺼낸다.
 /// 결과에 올리는 조건은 셋이다. 보고서(report.xml)에 적혔고, 크기가 보고서와 같고, PhotoRec이 더는 그 파일을 쓰고 있지 않다.
@@ -44,13 +51,22 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
 
     public async Task<CarveResult> RunAsync(SourceReader src, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel, IReadOnlyList<Extent>? unread = null)
     {
+        string name = src.EngineName;
+        var r = await RunAsync(src, name, ws, kinds, progress, cancel, unread).ConfigureAwait(false);
+        // 장치 이름은 Windows가 알려 준 번호로 지은 것이라, 드라이버에 따라 열리지 않을 수 있다. 그때는 끝부분이 빠지더라도 드라이브 글자로 한 번 더 해 본다.
+        return r.End == CarveEnd.EngineFailed && !r.Opened && name.StartsWith("/dev/", StringComparison.Ordinal) && !cancel.IsCancellationRequested && src.StillThere()
+            ? await RunAsync(src, SourceReader.PlainName(src.Path), ws, kinds, progress, cancel, unread).ConfigureAwait(false)
+            : r;
+    }
+
+    async Task<CarveResult> RunAsync(SourceReader src, string name, Workspace ws, IReadOnlyCollection<FileKind> kinds, IProgress<CarveProgress>? progress, CancellationToken cancel, IReadOnlyList<Extent>? unread)
+    {
         string dir = ws.EngineDir("photorec");
         byte[]? before = src.IsDevice ? Ends(src) : null;
         var formats = kinds.SelectMany(k => Formats[k]).Distinct().ToList();
         if (formats.Count == 0)
             throw new ArgumentException("찾을 종류가 없습니다.");
         string command = "partition_none,options,paranoid,keep_corrupted_file,fileopt,everything,disable," + string.Concat(formats.Select(f => f + ",enable,")) + "wholespace,search";
-        string name = src.EngineName;
         var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", "recup", "/cmd", name, command], dir)
         {
             TimeLimit = TimeSpan.FromDays(3),
@@ -107,23 +123,37 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         bool lost = end == CarveEnd.Completed && src.IsDevice && (gone || Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
         if (lost || gone)
             end = CarveEnd.EngineFailed;
+        // 진짜보다 큰 장치를 봤다면 우리가 고른 볼륨이 아니다. 무엇이 섞였는지 모르므로 결과를 버린다.
+        bool other = src.IsDevice && book.Size > src.Length + (1 << 20);
+        if (other)
+        {
+            end = CarveEnd.EngineFailed;
+            ws.Store.Remove(Engine.PhotoRec);
+            found = 0;
+        }
+
         // 이름에 따라 PhotoRec이 아는 크기가 진짜보다 작을 수 있다. 짐작하지 않고 PhotoRec이 스스로 적은 크기와 견준다. 적지 않았으면 모른다고 말한다.
         long? seen = book.Size, tail = src.IsDevice ? seen is { } z ? Math.Max(0, src.Length - z) : null : 0;
         string unseen = tail switch
         {
             0 => "",
-            null => " 다만 장치의 맨 끝까지 봤는지 확인하지 못했습니다. 끝부분에 있던 파일은 빠졌을 수 있습니다.",
-            { } n => $" 다만 장치의 맨 끝 {Text.Size(n)}는 이 방법으로 볼 수 없어, 그 자리에 있던 파일은 빠졌을 수 있습니다."
+            null => "장치의 맨 끝까지 봤는지 확인하지 못했습니다. 끝부분에 있던 파일은 빠졌을 수 있습니다.",
+            { } n => $"장치의 맨 끝 {Text.Size(n)}는 PhotoRec이 볼 수 없어, 그 자리에 있던 파일은 빠졌을 수 있습니다."
         };
         string msg = end switch
         {
-            CarveEnd.Completed => "정밀 검색이 끝났습니다." + unseen,
+            CarveEnd.Completed => "정밀 검색이 끝났습니다.",
             CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+            _ when other => "정밀 검색이 끝까지 가지 못했습니다. 검색 프로그램이 고른 장치가 아닌 다른 곳을 연 것으로 보여 결과를 버렸습니다.",
             _ => $"정밀 검색이 끝까지 가지 못했습니다. {(gone ? SourceReader.LostMessage : lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
         };
         ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 이름 {(src.IsDevice ? name : "이미지")} 본 크기 {seen} / {src.Length} 결과 {found} 올리지 않음 {book.Held} {command}");
-        return new CarveResult(end, r, found, book.Held, msg);
+        return new CarveResult(end, r, found, book.Held, msg)
+        {
+            Gaps = end == CarveEnd.Completed ? unseen : "",
+            Opened = book.Started
+        };
     }
 
     /// <summary>엔진이 도는 동안 정한 때마다 결과를 옮기고 남은 공간을 본다.</summary>
