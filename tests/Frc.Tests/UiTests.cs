@@ -419,32 +419,75 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         TimeSpan _gc = GC.GetTotalPauseDuration();
         public string Stage { get; set; } = "열기";
         long _beat = System.Diagnostics.Stopwatch.GetTimestamp();
-        readonly Timer? _dog;
-        int _biting;
-        /// <summary>FRC_STACKS에 폴더를 적어 두면, 0.7초 넘게 멈춘 바로 그때 모든 스레드의 호출 경로를 떠 둔다(dotnet-stack이 깔린 GitHub의 되풀이 시험에서만 쓴다).</summary>
-        void Bite(object? _)
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern int GetCurrentThreadId();
+        readonly int _ui = GetCurrentThreadId();
+        readonly string? _stacks = Environment.GetEnvironmentVariable("FRC_STACKS") is { Length: > 0 } f ? f : null;
+        readonly System.Collections.Concurrent.ConcurrentQueue<string> _seen = new();
+        volatile bool _stop;
+        /// <summary>
+        /// 화면과 상관없는 스레드 하나가 20ms마다 깨어나 시간을 잰다. 이 스레드까지 함께 늦게 깨어났으면 화면이 아니라 프로그램이나 기계 전체가 멈춘 것이다.
+        /// FRC_STACKS에 폴더를 적어 두면(GitHub의 되풀이 시험) 화면이 멈춘 동안 화면 스레드가 무엇을 기다리는지와, 모든 스레드의 호출 경로도 적는다.
+        /// </summary>
+        void Witness()
         {
-            if (System.Diagnostics.Stopwatch.GetElapsedTime(Interlocked.Read(ref _beat)).TotalMilliseconds < 700 || Interlocked.Exchange(ref _biting, 1) == 1)
-                return;
+            double last = _c.Elapsed.TotalMilliseconds, asked = 0;
+            bool bitten = false;
+            while (!_stop)
+            {
+                Thread.Sleep(20);
+                double n = _c.Elapsed.TotalMilliseconds, quiet = System.Diagnostics.Stopwatch.GetElapsedTime(Interlocked.Read(ref _beat)).TotalMilliseconds;
+                if (n - last > 200)
+                    _seen.Enqueue($"{last,7:0}ms부터 {n - last,5:0}ms 화면과 상관없는 스레드도 멈춤");
+                if (quiet < 300)
+                    bitten = false;
+                else if (_stacks != null && n - asked > 300)
+                {
+                    asked = n;
+                    using var me = System.Diagnostics.Process.GetCurrentProcess();
+                    var all = me.Threads.Cast<System.Diagnostics.ProcessThread>().Select(t => (t.Id, Doing: Doing(t))).ToList();
+                    _seen.Enqueue($"{n,7:0}ms 화면이 {quiet:0}ms째 멈춤. 화면 스레드 {all.FirstOrDefault(t => t.Id == _ui).Doing}, 모두 {string.Join(" ", all.GroupBy(t => t.Doing).Select(g => $"{g.Key}:{g.Count()}"))}");
+                    if (quiet > 700 && !bitten)
+                    {
+                        bitten = true;
+                        new Thread(() => Stacks(n)) { IsBackground = true }.Start();
+                    }
+                }
+
+                last = _c.Elapsed.TotalMilliseconds;
+            }
+        }
+
+        static string Doing(System.Diagnostics.ProcessThread t)
+        {
+            try
+            {
+                return t.ThreadState == System.Diagnostics.ThreadState.Wait ? t.WaitReason.ToString() : t.ThreadState.ToString();
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return "?";
+            }
+        }
+
+        void Stacks(double at)
+        {
             try
             {
                 using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet-stack", ["report", "-p", Environment.ProcessId.ToString()]) { RedirectStandardOutput = true, UseShellExecute = false })!;
-                File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("FRC_STACKS")!, $"{Environment.ProcessId}-{_c.ElapsedMilliseconds}.txt"), $"{Stage}\n" + p.StandardOutput.ReadToEnd());
+                double started = _c.Elapsed.TotalMilliseconds;
+                string text = p.StandardOutput.ReadToEnd();
+                File.WriteAllText(Path.Combine(_stacks!, $"{Environment.ProcessId}-{at:0}.txt"), $"[{Stage}] 알아챔 {at:0}ms, 도구를 켬 {started:0}ms, 다 뜸 {_c.Elapsed.TotalMilliseconds:0}ms\n{text}");
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
             {
-            }
-            finally
-            {
-                Thread.Sleep(2000);
-                Volatile.Write(ref _biting, 0);
             }
         }
 
         public Watch()
         {
-            if (Environment.GetEnvironmentVariable("FRC_STACKS") is { Length: > 0 })
-                _dog = new Timer(Bite, null, 100, 100);
+            _log.Add($"시작 {DateTime.UtcNow:HH:mm:ss.fff}(UTC) 멈춘 때를 적는 기준");
+            new Thread(Witness) { IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
             _t = new(TimeSpan.FromMilliseconds(5), System.Windows.Threading.DispatcherPriority.Input, (_, _) =>
             {
                 double n = _c.Elapsed.TotalMilliseconds;
@@ -470,7 +513,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
             _log.Add($"{o.At,7:0}ms부터 {_c.Elapsed.TotalMilliseconds - o.At,5:0}ms 한 가지 일 [{Stage}] {e.Operation.Priority} {name} 계산 {(Cpu() - o.Cpu).TotalMilliseconds:0}ms 목록 읽기 {(Read() - o.Read).TotalMilliseconds:0}ms GC {(GC.GetTotalPauseDuration() - o.Gc).TotalMilliseconds:0}ms");
         }
 
-        public string Log => string.Join("\n", _log);
+        public string Log => string.Join("\n", _log.Concat(_seen));
         public double Worst(string next = "")
         {
             double w = _worst;
@@ -483,7 +526,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         public void Dispose()
         {
             _t.Stop();
-            _dog?.Dispose();
+            _stop = true;
             _hooks.OperationStarted -= Begin;
             _hooks.OperationCompleted -= End;
         }

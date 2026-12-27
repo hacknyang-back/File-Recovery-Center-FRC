@@ -164,13 +164,22 @@ public class SetupTests
         string dir = Path.Combine(t["pf"], "HackNyang", "Bokgunyang");
         var i = new Installer(dir, new Desk());
         i.Install(Pack(V("1")), "0.1.0");
+        double held = 0;
         i.BeforeRegister = () =>
         {
             var hold = new FileStream(Path.Combine(dir, "only-2.dll"), FileMode.Open, FileAccess.Read, FileShare.Read); // 백신이 방금 쓴 파일을 잠깐 붙잡은 상황
-            _ = Task.Delay(700).ContinueWith(_ => hold.Dispose(), TaskScheduler.Default);
+            var t = System.Diagnostics.Stopwatch.StartNew();
+            // 푸는 일을 스레드 풀에 맡기면, 기계가 바쁠 때 몇 초씩 늦어져 "잠깐 붙잡은" 상황이 아니게 된다
+            new Thread(() =>
+            {
+                Thread.Sleep(700);
+                hold.Dispose();
+                held = t.Elapsed.TotalMilliseconds;
+            }) { IsBackground = true }.Start();
             throw new IOException("막힘");
         };
-        Assert.Contains("막힘", Assert.ThrowsAny<Exception>(() => i.Install(Pack(V("2")), "0.2.0")).Message);
+        string said = Assert.ThrowsAny<Exception>(() => i.Install(Pack(V("2")), "0.2.0")).Message;
+        Assert.True(said.Contains("막힘"), $"{said} (붙잡은 시간 {held:0}ms)");
         Assert.Equal("app 1", File.ReadAllText(Path.Combine(dir, Installer.App)));
         Assert.True(File.Exists(Path.Combine(dir, "only-1.dll")));
         i.BeforeRegister = null;

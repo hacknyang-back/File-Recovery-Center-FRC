@@ -4,7 +4,7 @@
   <p><strong>File Recovery Center</strong></p>
   <p>USB, SD카드, 외장하드에서 지운 파일을 되찾고, 되찾은 내용이 정말 맞는지까지 확인하는 Windows 무료 복구 프로그램</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.1.4-1F9E8F" alt="버전 0.1.4">
+    <img src="https://img.shields.io/badge/version-0.2.0-1F9E8F" alt="버전 0.2.0">
     <img src="https://img.shields.io/badge/Windows-10_%2F_11-0078D4" alt="Windows 10 / 11">
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">
@@ -46,8 +46,8 @@
 | 기능 | 하는 일 |
 | --- | --- |
 | 빠른 검색 | 디스크에 남은 파일 목록을 읽어 원래 이름과 폴더 그대로 찾습니다(NTFS, FAT32, exFAT). |
-| 정밀 검색 | 파일 목록이 사라졌을 때 내용의 모양으로 사진, 영상, 문서를 찾습니다. 이름과 폴더는 알 수 없습니다. |
-| 내용 검사 | JPEG, PNG, PDF, ZIP, Office 문서, MP4, MOV를 끝까지 풀어 봅니다. 이름이 맞아도 내용이 다르면 "손상 의심"으로 알려 줍니다. |
+| 정밀 검색 | 파일 목록이 사라졌을 때 내용의 모양으로 사진, 영상, 문서를 찾습니다. PhotoRec이 훑은 뒤, 사진과 PDF, ZIP 계열은 구조를 끝까지 따라가 한 번 더 찾습니다. 이름과 폴더는 알 수 없습니다. |
+| 내용 검사 | JPEG, PNG, GIF, PDF, ZIP, Office 문서, MP4, MOV를 끝까지 풀어 봅니다. 이름이 맞아도 내용이 다르면 "손상 의심"으로 알려 줍니다. |
 | 원본 보존 복구 | 디스크를 이미지 파일로 먼저 복사하고 그 복사본에서 찾습니다. 중요한 자료에는 이 방법을 권합니다. |
 | 저장 위치 보호 | 되찾은 파일을 잃어버린 디스크에 다시 저장하지 못하게 막습니다. 끌 수 없습니다. |
 | 작업 목록과 보고서 | 지난 결과를 다시 열고, 저장한 파일의 SHA-256이 적힌 보고서를 남깁니다. |
@@ -66,6 +66,21 @@
 "검사 통과"도 원본과 똑같다는 보증은 아닙니다. 특히 JPEG 사진에는 내용을 확인하는 숫자가 없어서, 비슷한 사진의 조각이 섞이면 드물게 통과합니다. 중요한 사진은 눈으로 한 번 확인하세요.
 
 ## 시험 결과
+
+### 무작위로 만든 이미지 600개 (v0.2.0, 2026-12-27)
+
+파일을 어디에 넣었는지 적은 목록만 정답으로 삼고, 정밀 검색이 **바이트까지 똑같이** 되살린 수를 셌습니다. 찾을 수 있는 파일은 8,730개입니다.
+
+| | 똑같이 되살림 | 잘리거나 섞임 | 놓침 | 틀린 내용에 "검사 통과" |
+| --- | --- | --- | --- | --- |
+| v0.1.4 | 7,319 | 689 | 722 | 307 |
+| v0.2.0 | **8,037** | 168 | 525 | **14** |
+
+- 놓친 525개는 모두 정밀 검색이 찾지 않는 글과 무작위 자료, 또는 아주 작은 파일입니다. TIFF는 찾지만 끝을 몰라 잘립니다.
+- 끝을 찾기 어려운 파일을 일부러 많이 넣은 이미지입니다. **일반적인 복구율로 읽으면 안 되고**, 다른 프로그램보다 좋다는 뜻도 아닙니다.
+- 남은 14개는 숨기지 않고 [검증 결과](docs/VERIFICATION.md)에 까닭을 적었습니다.
+
+### 가상 디스크 10개 (2026-12-25)
 
 시험 파일 44개를 저장했다가 지운 256MB 이미지 10개에서 찾았습니다. 되찾은 파일의 SHA-256이 원본과 **완전히 같은 것만** 성공으로 셌습니다(2026-12-25).
 
@@ -119,7 +134,7 @@ flowchart LR
 
 ## 직접 빌드하기
 
-Windows와 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)가 필요합니다.
+Windows와 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)가 필요합니다. 마지막 줄의 설치 파일 만들기에는 Visual Studio(또는 Build Tools)의 **C++를 사용한 데스크톱 개발** 도구도 있어야 합니다. 관리자 권한으로 도는 읽기 도구를 기계어로 미리 만들기 때문입니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\get-engines.ps1
@@ -144,6 +159,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 | [검증 결과](docs/VERIFICATION.md) | 언제 무엇을 어떻게 재서 얼마가 나왔는지 |
 | [확인하지 못한 것](docs/TO_VERIFY.md) | 실제 장치가 있어야 확인할 수 있는 것 |
 | [결정 기록](docs/DECISIONS.md) | 설계와 다르게 한 것과 까닭 |
+| [지키는 규칙](docs/RULES.md) | 어떤 일이 있어도 지키는 여섯 가지와, 그것을 무작위로 깨 보는 방법 |
 | [보안 기록](docs/SECURITY.md) | 찾은 약점과 고친 방법 |
 | [통합 설계서](docs/design/01-통합설계서.md) · [화면 설계서](docs/design/02-화면설계서.md) | 개발 전에 쓴 설계 |
 | [함께 든 공개 소프트웨어](licenses/README.txt) | 엔진과 부품의 라이선스 |
