@@ -8,7 +8,11 @@ using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Engines;
 
-public sealed record CarveProgress(int Pass, double Fraction, long Found, TimeSpan? Left, long StageBytes);
+public sealed record CarveProgress(int Pass, double Fraction, long Found, TimeSpan? Left, long StageBytes)
+{
+    /// <summary>PhotoRec이 끝난 뒤 구조를 따라가며 한 번 더 보는 단계의 번호.</summary>
+    public const int FollowPass = 100;
+}
 public enum CarveEnd
 {
     Completed,

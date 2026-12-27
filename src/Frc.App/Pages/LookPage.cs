@@ -187,7 +187,7 @@ public sealed class LookPage : Page
         F("코덱", c.Codec);
         F("수정 날짜", row.When);
         F("원래 위치", row.Folder);
-        F("찾은 방법", shell.Host.Settings.Expert ? row.Found : c.Engine == Engine.PhotoRec ? "내용으로 찾음" : "이름 기록으로 찾음");
+        F("찾은 방법", shell.Host.Settings.Expert ? row.Found : c.Carved ? "내용으로 찾음" : "이름 기록으로 찾음");
         F("저장한 곳", c.Saved is null ? null : File.Exists(c.Saved) ? c.Saved : "저장했지만 그 위치에 지금은 없습니다");
         if (c.Marks.HasFlag(Mark.Risky))
             col.Children.Add(Ui.Note("실행할 수 있는 파일입니다. 저장한 뒤 열기 전에 백신으로 검사해 주세요.", "Suspect").At(t: 8));

@@ -310,9 +310,10 @@ public sealed class RecoveryJob : IAsyncDisposable
     public Task<CarveResult> DeepAsync(IReadOnlyCollection<FileKind> kinds) => Searching(JobPhase.Deep, async ct =>
     {
         Reconnect();
-        if (Store.Count(Engine.PhotoRec) > 0)
+        if (Store.Count(Engine.PhotoRec) + Store.Count(Engine.Structure) > 0)
         {
-            Store.Remove(Engine.PhotoRec);
+            Store.Remove(Engine.PhotoRec, Engine.Structure);
+            Carve.FollowUp.Clear(Ws);
             foreach (string old in Directory.GetDirectories(Path.Combine(Ws.Path, "engine"), "photorec-*"))
                 Ws.Clean(old);
         }
@@ -325,12 +326,51 @@ public sealed class RecoveryJob : IAsyncDisposable
             Touch();
             Wake();
         }), ct, Unread()).ConfigureAwait(false);
+        if (r.End == CarveEnd.Completed && Follow)
+            r = await FollowAsync(r, kinds, ct).ConfigureAwait(false);
         Deep = r;
         Store.Set("deep", r.Message);
         Store.Set("deep_end", r.End.ToString());
         SetStatus(SourceLost ? JobStatus.Unplugged : r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
         return r;
     });
+    /// <summary>정밀 검색 뒤에 구조를 따라가며 한 번 더 찾을지. 채점에서 둘을 견줄 때만 끈다.</summary>
+    internal bool Follow { get; set; } = true;
+    async Task<CarveResult> FollowAsync(CarveResult r, IReadOnlyCollection<FileKind> kinds, CancellationToken ct)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Carve.FollowResult f;
+        string? why = null;
+        try
+        {
+            f = await new Carve.FollowUp(Source(), Ws, Checker).RunAsync(kinds, (part, found) =>
+            {
+                DeepProgress = new CarveProgress(CarveProgress.FollowPass, part, r.Found + found, part > 0.02 ? clock.Elapsed / part - clock.Elapsed : null, 0);
+                Touch();
+            }, ct, Unread()).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) // 덤으로 하는 단계다. 무엇이 잘못돼도 PhotoRec이 찾은 것은 그대로 보여 준다
+        {
+            Store.Log("follow", e.GetType().Name);
+            why = e is SourceLostException ? e.Message : e is IOException ? "장치에서 읽지 못한 곳이 많습니다." : "예상하지 못한 내용을 만났습니다.";
+            f = new(CarveEnd.EngineFailed, 0, 0, 0, false, false);
+        }
+
+        long found = Math.Max(r.Found, Store.CountOf(new Filter { DeletedOnly = true, CarvedOnly = true }));
+        return r with
+        {
+            End = f.End,
+            Found = found,
+            Message = f.End switch
+            {
+                CarveEnd.Completed => r.Message + (f.Holes ? " 장치에서 읽지 못한 곳이 있어, 그 자리에 있던 파일은 찾지 못했을 수 있습니다." : "") + (f.Limited ? " 내용이 매우 복잡해 일부는 끝까지 따라가 보지 못했습니다." : ""),
+                CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색의 마지막 확인을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+                CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
+                _ => $"정밀 검색의 마지막 확인을 끝까지 하지 못했습니다. {why} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다."
+            }
+        };
+    }
+
     /// <summary>복사할 때 장치에서 읽지 못해 0으로 채운 자리.</summary>
     List<Extent> Unread() => [.. (Store.Get("image_bad") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('+')).Select(p => new Extent(long.Parse(p[0]), long.Parse(p[1])))];
     SourceReader Source() => _source ?? throw new IOException("원본이 연결돼 있지 않습니다.");

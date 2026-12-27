@@ -305,7 +305,12 @@ static class Arena
         }
     }
 
-    static Task<CarveResult> Deep(RecoveryJob job, string way) => job.DeepAsync(Enum.GetValues<FileKind>());
+    /// <summary>① photorec: PhotoRec만. ② both: 거기에 구조 따라가기를 더한 것.</summary>
+    static Task<CarveResult> Deep(RecoveryJob job, string way)
+    {
+        job.Follow = way switch { "photorec" => false, "both" => true, _ => throw new ArgumentException("way는 photorec이나 both입니다.") };
+        return job.DeepAsync(Enum.GetValues<FileKind>());
+    }
 
     static void Print(Report r)
     {

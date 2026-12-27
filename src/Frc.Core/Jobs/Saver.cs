@@ -79,7 +79,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         foreach (var part in ids.Chunk(500))
             all.AddRange(ws.Store.Many(part));
         long total = all.Sum(c => c.Size), done = 0;
-        int failed = 0;
+        int gone = ids.Distinct().Count() - all.Count, failed = gone; // 고른 뒤에 정밀 검색이 더 정확한 것으로 바꾼 파일. 말없이 빼지 않는다
         bool lost = false, noted = true;
         // 파일은 이미 제자리에 있다. 작업 기록에 적지 못한 것 때문에 저장하지 못했다고 말하지 않는다.
         void Note(Action write)
@@ -245,6 +245,8 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             message = "저장하는 도중에 원본 장치의 연결이 끊겼습니다. 이미 저장한 파일은 그대로 있습니다. 장치를 다시 꽂고, 찾은 파일 화면 위쪽의 \"다시 연결\"을 누르면 나머지를 저장할 수 있습니다.";
         }
 
+        if (gone > 0)
+            message = (message is null ? "" : message + " ") + $"고른 파일 가운데 {Text.Count(gone)}개는 그 사이에 정밀 검색이 새로 찾은 것으로 바뀌어 저장하지 않았습니다. 목록에서 다시 골라 주세요.";
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));
         Note(() => ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}"));
         var r = new SaveResult(end, folder, items, clock.Elapsed, message);

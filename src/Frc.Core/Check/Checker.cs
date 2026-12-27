@@ -9,9 +9,9 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
     public const long InMemory = 256L << 20;
     static readonly HashSet<string> Jpeg = [".jpg", ".jpeg", ".jpe", ".jfif"], Video = [".mp4", ".mov", ".m4v", ".3gp", ".3g2", ".m4a"], Zip = [".zip", ".jar", ".apk"];
     /// <summary>뒤에서 저절로 검사하는 형식. 영상은 오래 걸려 구조만 먼저 보고, 전체 검사는 고른 것만 한다.</summary>
-    public static IReadOnlyCollection<string> Automatic { get; } = [.. Jpeg, .. Zip, .. Video, ".png", ".pdf", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".hwpx", ".odt", ".ods", ".odp", ".epub", .. Signatures.Keys];
+    public static IReadOnlyCollection<string> Automatic { get; } = [.. Jpeg, .. Zip, .. Video, ".png", ".pdf", ".gif", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".hwpx", ".odt", ".ods", ".odp", ".epub", .. Signatures.Keys];
 
-    public static bool HasFull(string ext) => Jpeg.Contains(ext) || Video.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf";
+    public static bool HasFull(string ext) => Jpeg.Contains(ext) || Video.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf" or ".gif";
     public static bool IsVideo(string ext) => Video.Contains(ext);
     /// <summary>아직 속까지 검사하지 못하는 형식은 첫머리만 본다. 첫머리가 다르면 열리지 않을 파일이다.</summary>
     static Dictionary<string, byte[][]> Signatures => _sig ??= Build();
@@ -27,7 +27,6 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
                 d["." + e] = m;
         }
 
-        Add("gif", L("GIF87a"), L("GIF89a"));
         Add("bmp", L("BM"));
         Add("tif tiff nef arw dng cr2 pef srw nrw", L("II*\0"), L("MM\0*"));
         Add("orf", L("IIRO"), L("IIRS"), L("MMOR"), L("II*\0"));
@@ -56,7 +55,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
     /// <param name = "full">영상까지 끝까지 풀어 볼지. 아니면 영상은 구조만 본다.</param>
     public async Task<CheckResult> CheckAsync(Candidate c, bool full, IProgress<double>? progress, CancellationToken cancel)
     {
-        if ((c.Marks & (Mark.NameReused | Mark.StartReused | Mark.OverlapsLive)) != 0 && c.Deleted && c.Engine != Engine.PhotoRec)
+        if ((c.Marks & (Mark.NameReused | Mark.StartReused | Mark.OverlapsLive)) != 0 && c.Deleted && !c.Carved)
             return new CheckResult(c.State, c.Reason ?? "", c.Tool ?? "자리 비교");
         CheckResult r;
         try
@@ -100,7 +99,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             return CheckResult.CannotCheck("복구냥", "크기가 0인 빈 파일입니다.");
         if (Video.Contains(ext))
             return await VideoAsync(c, full, progress, cancel).ConfigureAwait(false);
-        bool deep = Jpeg.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf";
+        bool deep = Jpeg.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf" or ".gif";
         if (!deep)
             return await HeadAsync(c, ext, cancel).ConfigureAwait(false);
         if (c.Size > InMemory && !(Zip.Contains(ext) || ZipCheck.IsOffice(ext)))
@@ -118,18 +117,22 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
         if (Gone(c, info) is { } gone)
             return gone;
         ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
-        if (Jpeg.Contains(ext))
-            return JpegCheck.Run(bytes!, cancel);
-        if (ext == ".png")
-            return PngCheck.Run(bytes!, cancel);
-        if (ext == ".pdf")
-            return PdfCheck.Run(bytes!, cancel);
         if (bytes is not null)
-            return ZipCheck.Run(new MemoryStream(bytes, false), ext, cancel);
+            return Content(ext, bytes, cancel);
         var (path, _) = await extractor.StageAsync(c, null, cancel).ConfigureAwait(false);
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         return ZipCheck.Run(f, ext, cancel);
     }
+
+    /// <summary>메모리에 올린 내용을 형식에 맞는 검사로 끝까지 본다.</summary>
+    internal static CheckResult Content(string ext, byte[] bytes, CancellationToken cancel) => ext switch
+    {
+        _ when Jpeg.Contains(ext) => JpegCheck.Run(bytes, cancel),
+        ".png" => PngCheck.Run(bytes, cancel),
+        ".gif" => GifCheck.Run(bytes, cancel),
+        ".pdf" => PdfCheck.Run(bytes, cancel),
+        _ => ZipCheck.Run(new MemoryStream(bytes, false), ext, cancel)
+    };
 
     CheckResult? Gone(Candidate c, Extracted info)
     {

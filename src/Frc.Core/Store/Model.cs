@@ -4,7 +4,9 @@ public enum Engine
 {
     Tsk = 1,
     PhotoRec = 2,
-    ExFatChain = 3
+    ExFatChain = 3,
+    /// <summary>파일의 구조를 끝까지 따라가 찾은 것. PhotoRec처럼 내용으로 찾아 작업 폴더에 꺼내 둔다.</summary>
+    Structure = 4
 }
 
 public enum FileKind
@@ -108,6 +110,8 @@ public sealed class Candidate
     public bool Selected { get; set; }
     public string? Saved { get; set; }
     public Shown Shown => Of(State);
+    /// <summary>이름 기록이 아니라 내용으로 찾았는지.</summary>
+    public bool Carved => Engine is Engine.PhotoRec or Engine.Structure;
     public string Extension => Path.GetExtension(Name).ToLowerInvariant();
 
     public static Shown Of(CheckState s) => s switch

@@ -23,6 +23,7 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
     {
         Engine.Tsk => "TSK",
         Engine.PhotoRec => "PhotoRec",
+        Engine.Structure => "구조",
         _ => "FAT 사슬"
     };
     public string Start => C.Start < 0 ? "" : C.Start.ToString("X");

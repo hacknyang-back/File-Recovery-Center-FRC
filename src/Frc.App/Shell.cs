@@ -312,7 +312,7 @@ public sealed class Shell : Window
             long free = Safety.WriteGuard.FreeSpace(j.Ws.Path) ?? 0;
             string drive = Path.GetPathRoot(j.Ws.Path)!.TrimEnd('\\');
             string kinds = Host.Kinds.Count == 6 ? "모든 종류" : string.Join(", ", Host.Kinds.OrderBy(k => k).Select(Kinds.Label));
-            int n = await Ask("정밀 검색을 시작할까요?", [$"정밀 검색은 찾은 파일을 작업 폴더에 저장하면서 진행합니다. 약 {Text.Size(j.Plan.SourceLength)}가 필요할 것으로 추정하며, {drive}에 {Text.Size(free)}가 남아 있습니다.", "실제 필요량은 다를 수 있어 검색하는 동안 남은 공간을 계속 확인합니다. 사진이나 영상만 찾으면 더 적게 듭니다.", $"찾을 종류: {kinds}", .. j.View.Count(Engine.PhotoRec) > 0 ? new[] { "앞서 정밀 검색으로 찾은 목록은 비우고 처음부터 다시 찾습니다." } : []], ["정밀 검색 시작", "찾을 종류 바꾸기", "나중에"]);
+            int n = await Ask("정밀 검색을 시작할까요?", [$"정밀 검색은 찾은 파일을 작업 폴더에 저장하면서 진행합니다. 약 {Text.Size(j.Plan.SourceLength)}가 필요할 것으로 추정하며, {drive}에 {Text.Size(free)}가 남아 있습니다.", "실제 필요량은 다를 수 있어 검색하는 동안 남은 공간을 계속 확인합니다. 사진이나 영상만 찾으면 더 적게 듭니다.", $"찾을 종류: {kinds}", .. j.View.Count(Engine.PhotoRec) + j.View.Count(Engine.Structure) > 0 ? new[] { "앞서 정밀 검색으로 찾은 목록은 비우고 처음부터 다시 찾습니다." } : []], ["정밀 검색 시작", "찾을 종류 바꾸기", "나중에"]);
             if (n == 0)
                 return true;
             if (n == 2)

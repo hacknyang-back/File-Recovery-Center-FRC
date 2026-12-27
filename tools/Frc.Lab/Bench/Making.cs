@@ -81,8 +81,11 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
 
     static byte[] After(byte[] jpeg, params byte[][] segments) => [0xFF, 0xD8, .. segments.SelectMany(s => s), .. jpeg.AsSpan(2)];
 
-    /// <summary>카메라처럼 앞쪽 Exif 안에 작은 미리보기 JPEG을 넣는다. 미리보기에도 끝 표시(FFD9)가 있다.</summary>
-    static byte[] Exif(byte[] thumb)
+    /// <summary>
+    /// 카메라처럼 SOI 바로 뒤의 Exif 안에 작은 미리보기 JPEG을 넣는다. 미리보기에도 끝 표시(FFD9)가 있다.
+    /// 0x8769(찍은 정보 목록)는 꼭 넣는다. 처음에는 빠뜨렸는데, 그런 사진은 카메라가 만들지 않고 PhotoRec이 깨진 것으로 봐서 채점이 ②에 유리해졌다.
+    /// </summary>
+    static byte[] WithThumb(byte[] jpeg, byte[] thumb)
     {
         var t = new List<byte>();
         void U16(int v) => t.AddRange([(byte)v, (byte)(v >> 8)]);
@@ -95,21 +98,27 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
             U32(value);
         }
 
-        byte[] make = "HackNyang Lab\0"u8.ToArray();
+        byte[] make = "HackNyang Lab\0"u8.ToArray(), date = "2026:12:12 12:00:00\0"u8.ToArray();
+        int text = 8 + 2 + 24 + 4, exif = text + make.Length, taken = exif + 2 + 12 + 4, second = taken + date.Length, pic = second + 2 + 36 + 4;
         t.AddRange("II*\0"u8);
         U32(8);
-        U16(1);
-        Tag(0x010F, 2, make.Length, 8 + 2 + 12 + 4);
-        int second = 8 + 2 + 12 + 4 + make.Length;
+        U16(2);
+        Tag(0x010F, 2, make.Length, text);
+        Tag(0x8769, 4, 1, exif);
         U32(second);
         t.AddRange(make);
+        U16(1);
+        Tag(0x9003, 2, date.Length, taken);
+        U32(0);
+        t.AddRange(date);
         U16(3);
         Tag(0x0103, 3, 1, 6);
-        Tag(0x0201, 4, 1, second + 2 + 36 + 4);
+        Tag(0x0201, 4, 1, pic);
         Tag(0x0202, 4, 1, thumb.Length);
         U32(0);
         t.AddRange(thumb);
-        return Segment(0xE1, "Exif\0\0"u8.ToArray(), [.. t]);
+        int skip = jpeg[3] == 0xE0 ? 4 + (jpeg[4] << 8 | jpeg[5]) : 2; // 카메라는 JFIF 조각 대신 Exif를 쓴다
+        return [0xFF, 0xD8, .. Segment(0xE1, "Exif\0\0"u8.ToArray(), [.. t]), .. jpeg.AsSpan(skip)];
     }
 
     Made Jpeg()
@@ -120,7 +129,7 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
         {
             case 0 or 1:
                 byte[] thumb = Wic(r.Next(40, 161), r.Next(30, 121));
-                return new("jpg", "미리보기가 든 사진", After(pic, Exif(thumb)), [thumb]);
+                return new("jpg", "미리보기가 든 사진", WithThumb(pic, thumb), [thumb]);
             case 2:
                 return new("jpg", "긴 주석이 든 사진", After(pic, Segment(0xFE, Noise(r.Next(1, 60_000)))), []);
             case 3:
@@ -148,7 +157,7 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
                 BinaryPrimitives.WriteInt32LittleEndian(m[70..], second.Length);
                 BinaryPrimitives.WriteInt32LittleEndian(m[74..], first - 10); // 자리는 APP2 안의 "II"부터 센다: SOI 2 + 표시와 길이 4 + "MPF\0" 4
                 byte[] head = After(pic, Segment(0xE2, mpf));
-                return new("jpg", "두 장 묶음 사진", [.. head, .. second], [second, head]);
+                return new("jpg", "두 장 묶음 사진", [.. head, .. second], [second]);
             default:
                 return new("jpg", "보통 사진", pic, []);
         }

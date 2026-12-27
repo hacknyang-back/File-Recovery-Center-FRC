@@ -70,6 +70,7 @@ public sealed class Sqlite : IDisposable
     IntPtr _db;
     readonly Dictionary<string, Statement> _cache = [];
     readonly Lock _gate = new();
+    bool _inside;
     public static string LibraryVersion => Marshal.PtrToStringUTF8(sqlite3_libversion()) ?? "?";
 
     /// <summary>
@@ -155,7 +156,14 @@ public sealed class Sqlite : IDisposable
     {
         lock (_gate)
         {
+            if (_inside) // 묶음 안의 묶음. 바깥이 끝날 때 함께 적히고, 하나라도 실패하면 함께 물린다
+            {
+                body();
+                return;
+            }
+
             Run("BEGIN IMMEDIATE");
+            _inside = true;
             try
             {
                 body();
@@ -172,6 +180,10 @@ public sealed class Sqlite : IDisposable
                 }
 
                 throw;
+            }
+            finally
+            {
+                _inside = false;
             }
         }
     }

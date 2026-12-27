@@ -10,6 +10,7 @@ public sealed record Filter
     public string? Text { get; init; }
     public bool DeletedOnly { get; init; }
     public bool HideCarved { get; init; }
+    public bool CarvedOnly { get; init; }
     public long? MinSize { get; init; }
     public long? MaxSize { get; init; }
     public DateTime? From { get; init; }
@@ -25,6 +26,8 @@ public sealed record Filter
     public bool RootOnly { get; init; }
     public bool NoDate { get; init; }
 }
+
+public sealed record CarvedSpot(long Id, long Start, long Size, List<Extent> Runs);
 
 public enum Sort
 {
@@ -167,10 +170,10 @@ public sealed class JobStore : IDisposable
     /// </summary>
     void Weigh(string only, params object?[] args)
     {
-        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine<>2" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
+        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine NOT IN (2,4)" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
         // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
-        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine<>2" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine NOT IN (2,4)" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
     }
 
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
@@ -255,7 +258,9 @@ public sealed class JobStore : IDisposable
         if (f.DeletedOnly)
             And("deleted=1");
         if (f.HideCarved)
-            And("engine<>2");
+            And("engine NOT IN (2,4)");
+        if (f.CarvedOnly)
+            And("engine IN (2,4)");
         if (f.MinSize is { } mn)
             And("size>=?", mn);
         if (f.MaxSize is { } mx)
@@ -408,6 +413,19 @@ public sealed class JobStore : IDisposable
             _db.Run("DELETE FROM live");
         _db.Run("DELETE FROM relation WHERE a NOT IN (SELECT id FROM candidate) OR b NOT IN (SELECT id FROM candidate)");
     });
+    /// <summary>내용으로 찾은 후보의 자리만 가볍게 읽는다.</summary>
+    public List<CarvedSpot> Carved(Engine e)
+    {
+        var runs = _db.Query("SELECT x.candidate,x.start,x.len FROM extent x JOIN candidate c ON c.id=x.candidate WHERE c.engine=? ORDER BY x.candidate,x.seq", r => (Id: r.Int(0), X: new Extent(r.Int(1), r.Int(2))), e).ToLookup(r => r.Id, r => r.X);
+        return _db.Query("SELECT id,start,size FROM candidate WHERE engine=? AND size>0 ORDER BY id", r => new CarvedSpot(r.Int(0), r.Int(1), r.Int(2), [.. runs[r.Int(0)]]), e);
+    }
+
+    public void Remove(long id) => _db.Transaction(() =>
+    {
+        _db.Run("DELETE FROM relation WHERE a=? OR b=?", id, id);
+        _db.Run("DELETE FROM candidate WHERE id=?", id);
+    });
+    public void AddReason(long id, string more) => _db.Run("UPDATE candidate SET reason=COALESCE(reason,'')||? WHERE id=?", more, id);
     public void Checkpoint() => _db.Query("PRAGMA wal_checkpoint(TRUNCATE)", r => 0);
     public void Transaction(Action a) => _db.Transaction(a);
     public void Dispose() => _db.Dispose();

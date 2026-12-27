@@ -1,0 +1,295 @@
+using System.Security.Cryptography;
+using HackNyang.Frc.Check;
+using HackNyang.Frc.Engines;
+using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Safety;
+using HackNyang.Frc.Store;
+
+namespace HackNyang.Frc.Carve;
+
+public sealed record FollowResult(CarveEnd End, long Added, long Replaced, long Both, bool Limited, bool Holes);
+
+/// <summary>
+/// 정밀 검색의 두 번째 단계. PhotoRec이 끝난 뒤 구조를 따라가며 한 번 더 훑고, 찾은 것을 PhotoRec의 결과에 더한다.
+/// 합치는 규칙은 하나다. <b>확인된 것만 더하고, PhotoRec이 맞혔을 수 있는 것은 빼지 않는다.</b>
+/// - 같은 자리에서 시작해 같은 곳에서 끝나면 같은 파일이다. PhotoRec의 것을 그대로 둔다.
+/// - 끝나는 곳이 다르면 둘 다 속까지 검사해서 고른다. 고를 수 없으면 둘 다 남기고 까닭을 적는다.
+/// - PhotoRec이 못 찾은 자리면, 검사에서 틀렸다고 나오지 않은 것만 더한다.
+/// </summary>
+public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
+{
+    public long Reserve { get; init; } = 2L << 30;
+    /// <summary>남은 공간을 묻는 손. 시험에서 가득 찬 디스크를 흉내 낼 때만 바꾼다.</summary>
+    internal Func<long?> Free { get; init; } = () => WriteGuard.FreeSpace(ws.Path);
+    /// <summary>원본을 읽는 손. 시험에서 읽기 오류를 흉내 낼 때만 바꾼다.</summary>
+    internal ReadAt Read { get; init; } = src.Read;
+    const string Folder = @"stage\follow";
+    /// <summary>속에 다른 파일을 섹터에 맞춰 담는 문서(OLE). 그 안에서 나온 것은 따로 보이지 않는다.</summary>
+    static readonly HashSet<string> Boxes = [".doc", ".xls", ".ppt", ".hwp", ".msg", ".pst"];
+    int _n;
+
+    public static HashSet<string> Formats(IEnumerable<FileKind> kinds) => [.. kinds.SelectMany(k => k switch
+    {
+        FileKind.Photo => new[] { "jpg", "png", "gif" },
+        FileKind.Document => ["pdf", "zip"],
+        FileKind.Archive => ["zip"],
+        _ => []
+    })];
+
+    /// <summary>앞선 정밀 검색에서 꺼내 둔 파일을 치운다.</summary>
+    public static void Clear(Workspace ws) => ws.Clean(ws.Full(Folder));
+
+    public async Task<FollowResult> RunAsync(IEnumerable<FileKind> kinds, Action<double, long>? progress, CancellationToken cancel, IReadOnlyList<Extent> unread)
+    {
+        var formats = Formats(kinds);
+        if (formats.Count == 0)
+            return new(CarveEnd.Completed, 0, 0, 0, false, false);
+        long added = 0, replaced = 0, both = 0;
+        bool limited = false, holes = false;
+        FollowResult End(CarveEnd e) => new(e, added, replaced, both, limited, holes);
+        try
+        {
+            var scan = new StructureScan(Read, src.Length).Run(formats, f => progress?.Invoke(f * 0.8, 0), cancel);
+            limited = scan.Limited;
+            holes = scan.Unread.Count > 0;
+            var live = ws.Store.LiveExtents();
+            var carved = ws.Store.Carved(Engine.PhotoRec);
+            var starts = carved.Where(c => c.Start >= 0).GroupBy(c => c.Start).ToDictionary(g => g.Key, g => g.First());
+            var runs = carved.SelectMany(c => c.Runs.Select(x => (x.Start, End: x.Start + x.Length, c.Id))).OrderBy(x => x.Start).ToArray();
+            (long End, Func<Task<bool>> Sound) outer = (-1, () => Task.FromResult(false));
+            for (int i = 0; i < scan.Shapes.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if ((i & 63) == 0)
+                    progress?.Invoke(0.8 + 0.2 * i / scan.Shapes.Count, added);
+                var s = scan.Shapes[i];
+                if (s.Start < outer.End && await outer.Sound().ConfigureAwait(false))
+                    continue; // 온전한 파일 속에 든 것
+                if (PhotoRecEngine.Inside(live, s.Start))
+                    continue; // 지금 있는 파일은 이름 목록에 이미 있다
+                var ends = s.Ends.Where(e => !Touches(unread, s.Start, e) && !Touches(scan.Unread, s.Start, e)).ToList();
+                if (ends.Count == 0)
+                    continue;
+                starts.TryGetValue(s.Start, out var old);
+                if (old is not null && old.Runs.Count == 1 && ends.Contains(s.Start + old.Size))
+                {
+                    outer = (s.Start + old.Size, Once(() => Passed(old.Id, cancel)));
+                    continue;
+                }
+
+                if (old is null && Around(runs, s.Start) is { } around && await Shelters(around, cancel).ConfigureAwait(false))
+                    continue;
+                var (end, check, bytes) = Best(s, ends, cancel);
+                var shown = Candidate.Of(check.State);
+                if (shown == Shown.Suspect)
+                    continue;
+                long size = end - s.Start;
+                Candidate? was = null;
+                bool replace = false;
+                if (old is not null)
+                {
+                    was = await Checked(old.Id, cancel).ConfigureAwait(false);
+                    if (was is not null)
+                    {
+                        // PhotoRec은 스스로 깨졌다고 본 파일의 이름을 b로 시작한다.
+                        bool doubted = was.Shown == Shown.Suspect || was.Size < size || was.Name.StartsWith('b');
+                        if (shown == Shown.Passed && doubted && was.Saved is null)
+                            replace = true;
+                        else if (was.Shown == Shown.Passed && shown != Shown.Passed)
+                            continue;
+                    }
+                }
+
+                if (Free() is long free && free - size < Reserve)
+                    return End(CarveEnd.OutOfSpace);
+                var c = Store(s, end, bytes, check, cancel);
+                if (c.Id == 0)
+                    continue; // 두 번째로 읽은 내용이 달랐다
+                outer = (end, () => Task.FromResult(shown == Shown.Passed));
+                if (was is null)
+                    added++;
+                else if (replace)
+                {
+                    if (was.Selected)
+                        ws.Store.Select([c.Id], true);
+                    ws.Store.Remove(was.Id);
+                    replaced++;
+                }
+                else
+                {
+                    string why(long other) => $" 같은 자리에서 시작하지만 끝나는 곳이 다른 후보가 하나 더 있습니다({Text.Size(other)}). 어느 쪽이 원래 파일인지 가릴 수 없어 둘 다 남겼습니다.";
+                    ws.Store.AddReason(c.Id, why(was.Size));
+                    ws.Store.AddReason(was.Id, why(size));
+                    both++;
+                    added++;
+                }
+            }
+
+            progress?.Invoke(1, added);
+            return End(CarveEnd.Completed);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            return End(CarveEnd.Cancelled);
+        }
+        catch (IOException e) when ((e.HResult & 0xFFFF) is 112 or 39)
+        {
+            return End(CarveEnd.OutOfSpace);
+        }
+        finally
+        {
+            ws.Store.LinkByStart();
+            ws.Store.Log("follow", $"더함 {added} 바꿈 {replaced} 둘 다 {both} 한도 {limited} 못 읽음 {holes}");
+        }
+    }
+
+    static Func<Task<bool>> Once(Func<Task<bool>> ask)
+    {
+        Task<bool>? t = null;
+        return () => t ??= ask();
+    }
+
+    static bool Touches(IReadOnlyList<Extent> bad, long start, long end) => bad.Count > 0 && bad.Any(x => x.Start < end && start < x.Start + x.Length);
+
+    static long? Around((long Start, long End, long Id)[] runs, long at)
+    {
+        int lo = 0, hi = runs.Length - 1;
+        while (lo <= hi)
+        {
+            int m = (lo + hi) / 2;
+            if (runs[m].Start <= at)
+                lo = m + 1;
+            else
+                hi = m - 1;
+        }
+
+        return hi >= 0 && at < runs[hi].End ? runs[hi].Id : null;
+    }
+
+    async Task<Candidate?> Checked(long id, CancellationToken cancel)
+    {
+        var c = ws.Store.Find(id);
+        if (c is null || c.State != CheckState.NotChecked || c.Size == 0)
+            return c;
+        await checker.CheckAsync(c, !Checker.IsVideo(c.Extension), null, cancel).ConfigureAwait(false);
+        return ws.Store.Find(id);
+    }
+
+    async Task<bool> Passed(long id, CancellationToken cancel) => (await Checked(id, cancel).ConfigureAwait(false))?.Shown == Shown.Passed;
+
+    /// <summary>PhotoRec이 찾은 다른 파일의 한가운데인데, 그 파일이 온전하거나 원래 여러 파일을 담는 문서인지.</summary>
+    async Task<bool> Shelters(long id, CancellationToken cancel) => await Checked(id, cancel).ConfigureAwait(false) is { } c && (c.Shown == Shown.Passed || c.Shown == Shown.Unknown && Boxes.Contains(c.Extension));
+
+    /// <summary>끝이 될 수 있는 자리마다 속까지 검사해, 처음 통과한 것을 고른다. 통과한 것이 없으면 틀렸다고 나오지 않은 첫 번째를 고른다.</summary>
+    (long End, CheckResult Check, byte[]? Bytes) Best(Shape s, List<long> ends, CancellationToken cancel)
+    {
+        (long, CheckResult, byte[]?)? spare = null, bad = null;
+        foreach (long end in ends)
+        {
+            long size = end - s.Start;
+            byte[]? bytes = null;
+            CheckResult r;
+            if (size <= Checker.InMemory)
+            {
+                bytes = GC.AllocateUninitializedArray<byte>((int)size);
+                r = Fill(s.Start, bytes) ? Checker.Content("." + s.Ext, bytes, cancel) : CheckResult.Damaged("복구냥", "끝까지 읽을 수 없습니다.");
+            }
+            else
+                r = ZipCheck.Run(new BufferedStream(new ExtentStream(src, [new Extent(s.Start, size)], size), 1 << 20), "." + s.Ext, cancel);
+            var shown = Candidate.Of(r.State);
+            if (shown == Shown.Passed)
+                return (end, r, bytes);
+            if (shown == Shown.Unknown)
+                spare ??= (end, r, bytes);
+            else
+                bad ??= (end, r, null);
+        }
+
+        return spare ?? bad!.Value;
+    }
+
+    bool Fill(long at, Span<byte> into)
+    {
+        for (int done = 0; done < into.Length;)
+        {
+            int n;
+            try
+            {
+                n = Read(at + done, into[done..]);
+            }
+            catch (IOException e) when (e is not SourceLostException)
+            {
+                return false;
+            }
+
+            if (n <= 0)
+                return false;
+            done += n;
+        }
+
+        return true;
+    }
+
+    /// <summary>작업 폴더에 꺼내 두고 목록에 올린다. 다 쓰기 전에는 목록에 올리지 않는다.</summary>
+    Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, CancellationToken cancel)
+    {
+        long size = end - s.Start;
+        string name = $"s{s.Start / StructureScan.Sector:D7}.{s.Ext}", rel = $@"{Folder}\{_n / 1000:D4}\{_n++}.{s.Ext}", full = ws.Full(rel), sha;
+        bool keep = false;
+        using (var f = ws.Root.Create(rel, 1 << 16))
+            try
+            {
+                if (bytes is not null)
+                {
+                    f.Write(bytes);
+                    sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                }
+                else
+                {
+                    using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var b = new byte[1 << 20];
+                    for (long at = 0; at < size;)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        int n = (int)Math.Min(b.Length, size - at);
+                        if (!Fill(s.Start + at, b.AsSpan(0, n)))
+                            return new Candidate();
+                        f.Write(b, 0, n);
+                        h.AppendData(b, 0, n);
+                        at += n;
+                    }
+
+                    sha = Convert.ToHexStringLower(h.GetHashAndReset());
+                }
+
+                f.Flush();
+                if (bytes is null) // 큰 파일은 검사와 꺼내기를 따로 읽었다. 꺼내 둔 바로 그 내용을 다시 본다
+                {
+                    f.Position = 0;
+                    if (Candidate.Of((check = ZipCheck.Run(f, "." + s.Ext, cancel)).State) == Shown.Suspect)
+                        return new Candidate();
+                }
+
+                keep = true;
+            }
+            finally
+            {
+                if (!keep)
+                {
+                    f.Dispose();
+                    File.Delete(full);
+                }
+            }
+
+        var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = SafeNames.IsRisky(name) ? Mark.Risky : 0 };
+        ws.Store.Transaction(() =>
+        {
+            ws.Store.Add([(c, [new Extent(s.Start, size)])]);
+            ws.Store.SetStage(c.Id, rel, sha);
+            ws.Store.SetCheck(c.Id, check.State, check.Reason, check.Tool, check.Raw, check.Checksum);
+            if (check.Media is { } m)
+                ws.Store.SetMedia(c.Id, m.Taken, m.Camera, m.Width, m.Height, m.Duration, m.Codec);
+        });
+        return c;
+    }
+}
