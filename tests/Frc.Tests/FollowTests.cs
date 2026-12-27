@@ -394,7 +394,7 @@ public class FollowTests
     public async Task 끝_표시가_모두_같은_자리를_가리켜도_몇_개까지만_꺼낸다()
     {
         var flood = Chaos.Costly(1 << 20).Single(x => x.Name.StartsWith("모두 같은 자리")).Data; // 4만 7천 개, 다 꺼내면 24GB
-        using var b = Bed.Make(flood);
+        using var b = Bed.Make([.. new byte[512], .. flood]); // 첫머리가 PK면 압축 파일로 보고 이미지로 열지 않는다
         var r = await b.Follow();
         Assert.True(r.Limited);
         Assert.InRange(r.Added, 0, 8);
