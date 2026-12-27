@@ -161,6 +161,10 @@ static class Corpus
             at = (at + step - 1) / step * step;
             if (at + m.Data.Length > b.Length)
                 break;
+            if (at == 0 && m.Data.AsSpan().StartsWith("PK"u8))
+                at = 512; // 맨 앞이 ZIP인 파일은 디스크 이미지로 받지 않는다
+            if (at + m.Data.Length > b.Length)
+                break;
             m.Data.CopyTo(b, at);
             if (r.Next(2) == 0) // 마지막 섹터의 남는 곳을 0으로 채우는 경우와 옛 내용이 그대로인 경우
             {

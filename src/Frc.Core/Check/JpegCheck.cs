@@ -163,6 +163,9 @@ public static class JpegCheck
         public DateTime? Taken;
         public string? Camera;
         public List<(long At, long Size)> Mpf = [];
+        /// <summary>그림은 끝까지 맞지만 통과라고 할 수 없는 까닭.</summary>
+        public string? Doubt;
+        public bool Inner, Thumbed;
         public int Scans;
         public long BadAt = -1;
         public bool Hollow;
@@ -208,9 +211,48 @@ public static class JpegCheck
 
         if (s.Hollow)
             return CheckResult.Unsure(Tool, "끝까지 읽히지만 가운데에 빈 자리(0)가 있습니다. 지워진 부분일 수 있으니 열어서 확인해 주세요.", Info(s));
-        if (end == d.Length)
-            return CheckResult.Pass(Tool, false, Info(s));
-        return Trailer(d, end, s);
+        var r = end == d.Length ? CheckResult.Pass(Tool, false, Info(s)) : Trailer(d, end, s);
+        if (r.State != Store.CheckState.FullPassed)
+            return r;
+        if (s.Mpf.Any(m => m.At >= end && m.At + m.Size > d.Length))
+            return CheckResult.Unsure(Tool, "첫 사진은 끝까지 맞지만, 여러 장을 묶은 파일인데 뒤에 이어져야 할 사진이 없습니다. 뒤가 잘렸을 수 있습니다.", Info(s));
+        return s.Doubt is { } why ? CheckResult.Unsure(Tool, why, Info(s)) : r;
+    }
+
+    /// <summary>Exif 안의 작은 미리보기도 끝까지 풀어 본다. 큰 사진이 멀쩡해도 여기가 깨졌으면 파일의 일부가 다른 내용으로 바뀐 것이다.</summary>
+    static void Thumb(ReadOnlySpan<byte> t, State s)
+    {
+        if (s.Thumbed || Exif.Thumb(t) is not { } x)
+            return;
+        s.Thumbed = true; // 하나만 본다. 미리보기를 수천 개 넣어 끝없이 일을 시키지 못한다
+        var d = t.Slice(x.At, x.Size).ToArray();
+        var one = new State { Cancel = s.Cancel, Inner = true, Work = s.Work };
+        try
+        {
+            if (d.Length > 3 && d[0] == 0xFF && d[1] == 0xD8)
+                Picture(d, 0, d.Length, one);
+            else
+                s.Doubt ??= ThumbNote;
+        }
+        catch (Bad)
+        {
+            s.Doubt ??= ThumbNote;
+        }
+        catch (Odd)
+        {
+        }
+
+        s.Work = one.Work;
+    }
+
+    const string ThumbNote = "사진은 끝까지 맞지만, 안에 든 작은 미리보기가 깨져 있습니다. 파일의 일부가 다른 내용으로 바뀌었을 수 있으니 열어서 확인해 주세요.";
+    /// <summary>설명 글 자리에 글이 아닌 내용이 있는지. 끝에 붙는 0은 흔하므로 뺀다.</summary>
+    internal static bool NotText(ReadOnlySpan<byte> b)
+    {
+        foreach (byte c in b.TrimEnd((byte)0))
+            if (c < 32 && c is not (9 or 10 or 13))
+                return true;
+        return false;
     }
 
     static MediaInfo Info(State s) => new(s.W, s.H, s.Taken, s.Camera, 0, s.Progressive ? "JPEG(여러 번 나눠 그리기)" : "JPEG");
@@ -230,11 +272,18 @@ public static class JpegCheck
                 break;
             try
             {
-                int e = Picture(d, (int)start, (int)(start + size), new State { Cancel = s.Cancel });
+                var one = new State { Cancel = s.Cancel, Work = s.Work };
+                int e = Picture(d, (int)start, (int)(start + size), one);
+                s.Doubt ??= one.Doubt;
+                s.Work = one.Work;
                 if (d.AsSpan(e, (int)(start + size) - e).IndexOfAnyExcept((byte)0) >= 0)
                     break;
             }
-            catch (Exception e) when (e is Bad or Odd)
+            catch (Odd e)
+            {
+                return CheckResult.CannotCheck(Tool, "첫 사진은 끝까지 맞지만, 함께 들어 있는 다른 사진은 검사하지 못했습니다. " + e.Message, Info(s));
+            }
+            catch (Bad)
             {
                 return CheckResult.Damaged(Tool, "첫 사진은 끝까지 맞지만, 함께 들어 있는 다른 크기의 사진이 깨졌습니다.", Info(s));
             }
@@ -366,6 +415,11 @@ public static class JpegCheck
                         throw new Odd("복구냥이 아직 검사하지 못하는 방식의 JPEG 사진입니다.");
                     case 0xE1 when seg.StartsWith("Exif\0\0"u8) && s.Taken is null:
                         (s.Taken, s.Camera) = Exif.Read(seg[6..]);
+                        if (!s.Inner)
+                            Thumb(seg[6..], s);
+                        break;
+                    case 0xFE when seg.Length >= 256 && NotText(seg):
+                        s.Doubt ??= "사진은 끝까지 맞지만, 설명 글이 있어야 할 자리에 글이 아닌 내용이 있습니다. 파일의 일부가 다른 내용으로 바뀌었을 수 있으니 열어서 확인해 주세요.";
                         break;
                     case 0xE2 when seg.StartsWith("MPF\0"u8):
                         ReadMpf(seg[4..], segAt + 4, s);

@@ -5,7 +5,8 @@ using HackNyang.Frc.Store;
 namespace HackNyang.Frc.Carve;
 
 /// <summary>구조를 끝까지 따라가 찾은 파일. 끝이 될 수 있는 자리가 여럿이면 더 그럴듯한 것부터 적는다. 내용이 온전한지는 아직 모른다.</summary>
-public sealed record Shape(string Ext, long Start, IReadOnlyList<long> Ends);
+/// <param name="Doubt">구조가 맞는 가장 뒤의 끝을 골랐지만, 그 뒤에도 이 파일의 것일 수 있는 끝 표시가 더 있다. 통과라고 하지 않는다.</param>
+public sealed record Shape(string Ext, long Start, IReadOnlyList<long> Ends, bool Doubt = false);
 
 /// <summary>한 번에 하는 일의 한도에 걸려 다 따라가지 못했으면 Limited가 참이다. 그러면 "다 봤다"고 말하지 않는다.</summary>
 public sealed record ScanResult(IReadOnlyList<Shape> Shapes, IReadOnlyList<Extent> Unread, bool Limited);
@@ -315,6 +316,7 @@ public sealed class StructureScan(ReadAt read, long length)
         {
             cancel.ThrowIfCancellationRequested();
             long start = _pdf[i], limit = Math.Min(start + MaxPdf, i + 1 < _pdf.Count ? _pdf[i + 1] : length), end = -1;
+            bool more = false;
             int k = _eof.BinarySearch(start);
             k = k < 0 ? ~k : k;
             for (int n = 0; k < _eof.Count && _eof[k] + 5 <= limit; k++)
@@ -326,7 +328,8 @@ public sealed class StructureScan(ReadAt read, long length)
                 }
 
                 Spend(Step * 2);
-                if (Xref(start, _eof[k]))
+                more = !Xref(start, _eof[k]);
+                if (!more)
                     end = _eof[k] + 5;
             }
 
@@ -334,7 +337,10 @@ public sealed class StructureScan(ReadAt read, long length)
                 continue;
             int a = end < limit ? _w.Byte(end) : -1, b = end + 1 < limit ? _w.Byte(end + 1) : -1;
             long line = a == 13 && b == 10 ? 2 : a is 13 or 10 ? 1 : 0;
-            Add("pdf", start, line > 0 ? [end + line, end] : [end]);
+            if (_found.Count < MaxShapes)
+                _found.Add(new Shape("pdf", start, line > 0 ? [end + line, end] : [end], more));
+            else
+                _limited = true;
         }
     }
 

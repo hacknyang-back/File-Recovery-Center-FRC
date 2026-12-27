@@ -259,6 +259,8 @@ static class Arena
 
             var right = got.Where(g => g.Sha == f.Sha && (g.C.Marks & (Mark.OverlapsLive | Mark.StartReused | Mark.NameReused)) == 0).ToList();
             t.PassedRight = right.Any(g => g.C.Shown == Shown.Passed) ? 1 : 0;
+            if (right.Count > 0 && t.PassedRight == 0 && Check.Checker.HasFull("." + f.Ext))
+                notes.Add($"맞는데 통과 못 함: {f.What} {right[0].C.Engine} {right[0].C.Name} {right[0].C.State} {right[0].C.Reason} {right[0].C.RawMessage}");
             if (right.FirstOrDefault(g => g.C.Shown == Shown.Suspect) is { C: not null } sus)
             {
                 t.SuspectRight = 1;

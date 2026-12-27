@@ -92,9 +92,9 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
         return r;
     }
 
-    async Task<CheckResult> Inner(Candidate c, bool full, IProgress<double>? progress, CancellationToken cancel)
+    async Task<CheckResult> Inner(Candidate c, bool full, IProgress<double>? progress, CancellationToken cancel, string? really = null)
     {
-        string ext = c.Extension;
+        string ext = really ?? c.Extension;
         if (c.Size == 0)
             return CheckResult.CannotCheck("복구냥", "크기가 0인 빈 파일입니다.");
         if (Video.Contains(ext))
@@ -178,6 +178,12 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             if (Gone(c, info) is { } gone)
                 return gone;
             ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
+            // FAT32에서 긴 이름을 잃으면 .docx가 .DOC로 보인다. 내용이 ZIP이면 줄기 전의 형식으로 다시 본다.
+            if (head.Head.AsSpan().StartsWith("PK\x03\x04"u8) && (ext is ".doc" or ".xls" or ".ppt" or ".hwp"))
+                return await Inner(c, false, null, cancel, ext + "x").ConfigureAwait(false) is var r && r.State == CheckState.FullPassed ? r with
+                {
+                    Reason = r.Reason + $" 이름이 짧게 줄어 원래의 {ext}x가 {ext}로 보입니다. 열리지 않으면 확장자를 {ext}x로 바꿔 보세요."
+                } : r;
             if (known && !sig!.Any(m => head.Head.AsSpan().StartsWith(m)))
                 return CheckResult.Broken("첫머리 확인", $"이름은 {ext}인데 내용은 그 형식이 아닙니다.");
         }

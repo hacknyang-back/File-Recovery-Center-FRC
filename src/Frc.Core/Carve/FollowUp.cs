@@ -71,7 +71,8 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 if (ends.Count == 0)
                     continue;
                 starts.TryGetValue(s.Start, out var old);
-                if (old is not null && old.Runs.Count == 1 && ends.Contains(s.Start + old.Size))
+                // PDF의 끝 줄바꿈은 바이트만으로 가릴 수 없으므로 PhotoRec의 것을 믿는다. 여러 장 묶음 사진은 가장 긴 끝과 같을 때만 같은 파일이다.
+                if (old is not null && old.Runs.Count == 1 && (s.Ext == "pdf" ? ends.Contains(s.Start + old.Size) : s.Start + old.Size == ends[0]))
                 {
                     outer = (s.Start + old.Size, Once(() => Passed(old.Id, cancel)));
                     continue;
@@ -80,6 +81,8 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 if (old is null && Around(runs, s.Start) is { } around && await Shelters(around, cancel).ConfigureAwait(false))
                     continue;
                 var (end, check, bytes) = Best(s, ends, cancel);
+                if (s.Doubt && check.State == CheckState.FullPassed)
+                    check = CheckResult.Unsure(check.Tool, "여기까지는 온전한 문서지만, 뒤에 고쳐 저장한 내용이 더 있었을 수 있습니다. 옛 내용일 수 있으니 열어서 확인해 주세요.", check.Media);
                 var shown = Candidate.Of(check.State);
                 if (shown == Shown.Suspect)
                     continue;

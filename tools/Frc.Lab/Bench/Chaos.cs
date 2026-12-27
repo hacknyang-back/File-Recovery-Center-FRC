@@ -22,7 +22,7 @@ static class Chaos
         public bool Back;
         readonly long _size = new FileInfo(image).Length;
         public DiskInfo Disk => new(3, "시험 USB", "S3", BusType.Usb, true, _size, 512, null, null, Health.Unknown, false, "L3", [new VolumeInfo(@"\\?\Volume{Q}", @"Q:\", null, "FAT32", _size, 0, false, [3])]);
-        static DiskInfo System => new(0, "시험 SSD", "S0", BusType.Nvme, false, 1L << 40, 512, false, true, Health.Good, true, "L0", []);
+        static DiskInfo System => new(0, "시험 SSD", "S0", BusType.Nvme, false, 1L << 40, 512, false, true, Health.Good, true, "L0", [new VolumeInfo(@"\\?\Volume{C}", @"C:\", null, "NTFS", 1L << 40, 1L << 39, false, [0])]);
         public IReadOnlyList<DiskInfo> List() => [System, Disk];
         public SourceReader OpenVolume(char letter, long length, int sector)
         {

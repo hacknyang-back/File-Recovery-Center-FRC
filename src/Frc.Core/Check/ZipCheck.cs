@@ -111,6 +111,8 @@ public static class ZipCheck
             return CheckResult.Damaged("복구냥 Office 문서 검사", missing);
         if (unknown > 0)
             return CheckResult.Unsure(Tool, $"안에 든 파일은 모두 맞지만, 사이에 모르는 내용 {Text.Size(unknown)}가 있습니다.");
+        if (OddNote(s, len))
+            return CheckResult.Unsure(Tool, "안에 든 파일은 모두 맞지만, 맨 뒤의 설명 글 자리에 글이 아닌 내용이 있습니다. 그 부분이 다른 내용으로 바뀌었을 수 있습니다.");
         return CheckResult.Pass(office ? "복구냥 Office 문서 검사" : Tool, true, new MediaInfo(Codec: $"파일 {Text.Count(list.Count)}개"));
         static CheckResult Lost(Entry e, long all) => CheckResult.Damaged(Tool, $"{PngCheck.Percent(e.At, all)} 지점에서 안에 든 파일의 머리 부분이 맞지 않습니다.") with
         {
@@ -155,6 +157,22 @@ public static class ZipCheck
         return n >= sig + 12 && U32(b, sig + 4) == (uint)e.Packed && U32(b, sig + 8) == (uint)e.Size ? sig + 12 : 0;
     }
 
+    static int Eocd(byte[] tail)
+    {
+        for (int i = tail.Length - 22; i >= 0; i--)
+            if (tail[i] == 'P' && tail.AsSpan(i, 4).SequenceEqual("PK\x05\x06"u8) && i + 22 + U16(tail, i + 20) == tail.Length)
+                return i;
+        return -1;
+    }
+
+    /// <summary>파일 맨 뒤의 설명 글. 확인 값이 없는 자리라서 글이 맞는지만 본다.</summary>
+    static bool OddNote(Stream s, long len)
+    {
+        var tail = new byte[(int)Math.Min(len, 65557)];
+        At(s, len - tail.Length, tail);
+        return Eocd(tail) is >= 0 and int e && JpegCheck.NotText(tail.AsSpan(e + 22));
+    }
+
     static bool Directory(Stream s, long len, out List<Entry> list, out long dirAt, out string? why, out bool odd)
     {
         list = [];
@@ -164,14 +182,7 @@ public static class ZipCheck
         int n = (int)Math.Min(len, 65557);
         var tail = new byte[n];
         At(s, len - n, tail);
-        int e = -1;
-        for (int i = n - 22; i >= 0; i--)
-            if (tail[i] == 'P' && tail.AsSpan(i, 4).SequenceEqual("PK\x05\x06"u8) && i + 22 + U16(tail, i + 20) == n)
-            {
-                e = i;
-                break;
-            }
-
+        int e = Eocd(tail);
         if (e < 0)
             return false;
         var t = tail.AsSpan(e);

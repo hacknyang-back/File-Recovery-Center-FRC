@@ -61,6 +61,35 @@ public static class Exif
         return (taken, string.IsNullOrWhiteSpace(camera) ? null : camera);
     }
 
+    /// <summary>작은 미리보기 JPEG의 자리와 크기. 적혀 있지 않거나 조각을 벗어나면 없다.</summary>
+    internal static (int At, int Size)? Thumb(ReadOnlySpan<byte> t)
+    {
+        if (t.Length < 8 || !(t[0] == 'I' && t[1] == 'I' || t[0] == 'M' && t[1] == 'M'))
+            return null;
+        bool le = t[0] == 'I';
+        uint U32(ReadOnlySpan<byte> s, long at) => le ? BinaryPrimitives.ReadUInt32LittleEndian(s[(int)at..]) : BinaryPrimitives.ReadUInt32BigEndian(s[(int)at..]);
+        int U16(ReadOnlySpan<byte> s, long at) => le ? BinaryPrimitives.ReadUInt16LittleEndian(s[(int)at..]) : BinaryPrimitives.ReadUInt16BigEndian(s[(int)at..]);
+        long first = U32(t, 4);
+        if (U16(t, 2) != 42 || first + 2 > t.Length)
+            return null;
+        long next = first + 2 + U16(t, first) * 12;
+        if (next + 4 > t.Length)
+            return null;
+        long second = U32(t, next), at = 0, size = 0;
+        if (second < 8 || second + 2 > t.Length)
+            return null;
+        for (int i = 0, n = U16(t, second); i < n && second + 2 + (i + 1) * 12 <= t.Length; i++)
+        {
+            long e = second + 2 + i * 12;
+            if (U16(t, e) == 0x0201)
+                at = U32(t, e + 8);
+            else if (U16(t, e) == 0x0202)
+                size = U32(t, e + 8);
+        }
+
+        return at >= 8 && size > 0 && at + size <= t.Length ? ((int)at, (int)size) : null;
+    }
+
     /// <summary>파일 속 글자를 화면에 올리기 전에 제어 글자와 방향을 뒤집는 글자를 뺀다.</summary>
     internal static string Clean(string s)
     {
