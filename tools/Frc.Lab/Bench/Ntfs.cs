@@ -150,8 +150,15 @@ static class Ntfs
         int seed = int.Parse(o.GetValueOrDefault("seed", "1")), count = int.Parse(o.GetValueOrDefault("count", "20"));
         using var engines = new EngineCatalog(o["engines"]);
         var clips = Making.Clips(engines.Ffmpeg, Path.Combine(work, "clips"));
+        // 빠른 포맷은 TRIM을 보내고, 가상 디스크는 그때그때 옛 내용을 0으로 비운다. 비워지면 되살릴 것이 없어 아무것도 재지 못한다.
+        using (var p = Process.Start(new ProcessStartInfo("fsutil.exe", "behavior set DisableDeleteNotify NTFS 1") { UseShellExecute = false })!)
+        {
+            p.WaitForExit();
+            if (p.ExitCode != 0)
+                throw new IOException("TRIM을 끄지 못함 " + p.ExitCode);
+        }
+
         var scenes = new List<Scene>();
-        var reports = new List<Report>();
         for (int n = seed; n < seed + count; n++)
             scenes.Add(Make(n, Path.Combine(work, "n" + n), clips, n % 3 == 0));
         int code = 0;
@@ -169,6 +176,12 @@ static class Ntfs
                     report.Unfinished++;
                     report.Notes.Add($"{seed + n}: 끝까지 가지 못함 {e}");
                 }
+
+            foreach (var (name, t) in report.Scenes.Where(x => x.Value.Findable == 0))
+            {
+                Console.WriteLine($"재지 못함: {name}에 찾을 수 있는 파일이 하나도 없음");
+                code |= 1;
+            }
 
             code |= Arena.Finish(report, clock.Elapsed.TotalSeconds, way == "both" ? o.GetValueOrDefault("out") : null, null);
         }
