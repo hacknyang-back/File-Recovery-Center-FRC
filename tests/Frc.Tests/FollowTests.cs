@@ -302,8 +302,8 @@ public class FollowTests
         foreach (var m in Variety(22, 600).Where(m => m.What is "미리보기가 든 사진" or "긴 주석이 든 사진" && m.Data.Length > 4000))
         {
             var d = (byte[])m.Data.Clone();
-            int at = m.Inner.Count > 0 ? d.AsSpan().IndexOf(m.Inner[0]) + m.Inner[0].Length / 2 : d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 300;
-            if (m.Inner.Count == 0 && (d[d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 2] << 8) < 1024)
+            int at = m.Inner.Length > 0 ? d.AsSpan().IndexOf(m.Inner[0]) + m.Inner[0].Length / 2 : d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 300;
+            if (m.Inner.Length == 0 && (d[d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0xFF, 0xFE]) + 2] << 8) < 1024)
                 continue;
             Assert.Equal(CheckState.FullPassed, JpegCheck.Run(d).State);
             d.AsSpan(at, 200).Clear();
