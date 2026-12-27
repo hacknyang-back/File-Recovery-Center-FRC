@@ -99,6 +99,8 @@ public sealed class ResultList(RecoveryJob job, CancellationToken life) : IList,
     readonly Dictionary<int, ResultRow[]> _pages = [];
     readonly List<int> _order = [];
     long[] _ids = [];
+    /// <summary>화면 스레드가 줄을 읽느라 디스크를 기다린 시간을 모두 더한 것. 창이 멈췄을 때 이 탓인지 가린다.</summary>
+    internal TimeSpan Waited { get; private set; }
     public RecoveryJob Job => job;
     public CancellationToken Life => life;
     public Action? Toggled { get; set; }
@@ -144,7 +146,9 @@ public sealed class ResultList(RecoveryJob job, CancellationToken life) : IList,
             {
                 int from = p * PageSize;
                 var ids = _ids.AsSpan(from, Math.Min(PageSize, _ids.Length - from)).ToArray();
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
                 var got = job.View.Many(ids).ToDictionary(c => c.Id);
+                Waited += System.Diagnostics.Stopwatch.GetElapsedTime(t);
                 rows = [.. ids.Select((id, k) => new ResultRow(this, from + k, got.GetValueOrDefault(id) ?? new Candidate { Id = id, Name = "(없어짐)" }))];
                 _pages[p] = rows;
                 _order.Add(p);

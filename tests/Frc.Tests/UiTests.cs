@@ -311,6 +311,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         s.Host.Attach(job);
         using var watch = new Watch();
         var page = new ResultPage(s);
+        watch.Read = () => page.Rows.Waited;
         s.Go(page);
         await Ui0.Until(() => page.Rows.Count == N, "목록", 90);
         double open = watch.Worst("목록"), table, tiles, peers;
@@ -394,7 +395,14 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         readonly System.Diagnostics.Stopwatch _c = System.Diagnostics.Stopwatch.StartNew();
         readonly System.Windows.Threading.DispatcherHooks _hooks = System.Windows.Threading.Dispatcher.CurrentDispatcher.Hooks;
         readonly List<string> _log = [];
-        readonly Stack<(double At, TimeSpan Gc)> _open = new();
+        readonly Stack<(double At, TimeSpan Gc, TimeSpan Cpu, TimeSpan Read)> _open = new();
+        /// <summary>화면 스레드가 목록 파일을 읽느라 기다린 시간.</summary>
+        public Func<TimeSpan> Read { get; set; } = () => TimeSpan.Zero;
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentThread();
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool GetThreadTimes(IntPtr h, out long made, out long ended, out long kernel, out long user);
+        static TimeSpan Cpu() => GetThreadTimes(GetCurrentThread(), out _, out _, out long k, out long u) ? TimeSpan.FromTicks(k + u) : TimeSpan.Zero;
         double _last, _worst;
         TimeSpan _gc = GC.GetTotalPauseDuration();
         public string Stage { get; set; } = "열기";
@@ -415,13 +423,13 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
             _hooks.OperationCompleted += End;
         }
 
-        void Begin(object? _, System.Windows.Threading.DispatcherHookEventArgs e) => _open.Push((_c.Elapsed.TotalMilliseconds, GC.GetTotalPauseDuration()));
+        void Begin(object? _, System.Windows.Threading.DispatcherHookEventArgs e) => _open.Push((_c.Elapsed.TotalMilliseconds, GC.GetTotalPauseDuration(), Cpu(), Read()));
         void End(object? _, System.Windows.Threading.DispatcherHookEventArgs e)
         {
             if (!_open.TryPop(out var o) || _c.Elapsed.TotalMilliseconds - o.At < 100)
                 return;
             string name = typeof(System.Windows.Threading.DispatcherOperation).GetProperty("Name", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(e.Operation) as string ?? "?";
-            _log.Add($"{o.At,7:0}ms부터 {_c.Elapsed.TotalMilliseconds - o.At,5:0}ms 한 가지 일 [{Stage}] {e.Operation.Priority} {name} GC {(GC.GetTotalPauseDuration() - o.Gc).TotalMilliseconds:0}ms");
+            _log.Add($"{o.At,7:0}ms부터 {_c.Elapsed.TotalMilliseconds - o.At,5:0}ms 한 가지 일 [{Stage}] {e.Operation.Priority} {name} 계산 {(Cpu() - o.Cpu).TotalMilliseconds:0}ms 목록 읽기 {(Read() - o.Read).TotalMilliseconds:0}ms GC {(GC.GetTotalPauseDuration() - o.Gc).TotalMilliseconds:0}ms");
         }
 
         public string Log => string.Join("\n", _log);
