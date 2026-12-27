@@ -69,7 +69,7 @@ jobs:
               # 셋에 한 번은 CPU를 모두 쓰는 프로그램 여덟 개를 함께 돌린다
               $busy = if ($n % 3 -eq 0) { 1..8 | ForEach-Object { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'while ($true) {}' -PassThru -WindowStyle Hidden } }
               $also = if ($n % 4 -eq 1) { '' } else { '|FullyQualifiedName~FollowTests|FullyQualifiedName~CheckTests|FullyQualifiedName~ChaosTests|FullyQualifiedName~SetupTests' }
-              dotnet test tests/Frc.Tests -c Release --no-build --filter "FullyQualifiedName~100만_개여도$also" --logger 'console;verbosity=detailed' | Select-String '멈춤|멈춘|한 가지 일|\[FAIL\]|Failed:' | ForEach-Object { "$n $_" }
+              dotnet test tests/Frc.Tests -c Release --no-build --filter "FullyQualifiedName~100만_개여도$also" --logger 'console;verbosity=detailed' | Select-String '멈춤|멈춘|한 가지 일|\[FAIL\]|Failed:|Error Message|Assert\.|Exception|String: |Not found|Expected:|Actual:|Tests\.cs:line|Setup\.cs:line' | ForEach-Object { "$n $_" }
               if ($LASTEXITCODE) { $bad++ }
               $busy | Where-Object { $_ } | Stop-Process -Force
             }
