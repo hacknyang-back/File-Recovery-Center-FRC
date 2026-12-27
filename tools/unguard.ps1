@@ -22,7 +22,7 @@ $guards = @(
     @{ Name = '지금 있는 파일에 걸치면 통과 안 함'; File = 'src/Frc.Core/Store/JobStore.cs'; Old = 'WHERE state=4 AND marks&2048 AND'; New = 'WHERE 1=0 AND state=4 AND marks&2048 AND'; Test = '지금_있는_파일의_자리에_걸친' }
     @{ Name = '진짜 장치를 엔진이 열 수 있는 이름으로'; File = 'src/Frc.Core/Engines/PhotoRecEngine.cs'; Old = '"/cmd", name, command]'; New = '"/cmd", src.Path, command]'; Test = '진짜_볼륨에서_정밀_검색을' }
     @{ Name = '보지 못한 끝부분 알리기'; File = 'src/Frc.Core/Engines/PhotoRecEngine.cs'; Old = 'Gaps = end == CarveEnd.Completed ? unseen : ""'; New = 'Gaps = ""'; Test = '끝부분을' }
-    @{ Name = '다른 장치를 열었으면 결과 버리기'; File = 'src/Frc.Core/Engines/PhotoRecEngine.cs'; Old = 'bool other = src.IsDevice && '; New = 'bool other = src.IsDevice && src.Length < 0 && '; Test = '다른_장치를_열었으면' }
+    @{ Name = '다른 장치를 열었으면 결과 버리기'; File = 'src/Frc.Core/Engines/PhotoRecEngine.cs'; Old = 'public bool Wrong => Size is { } s &&'; New = 'public bool Wrong => Size is { } s && s < 0 &&'; Test = '다른_장치를_열었으면|다른_장치의_결과는' }
     @{ Name = '검색 도중 장치가 사라진 것 알리기'; File = 'src/Frc.Core/Jobs/RecoveryJob.cs'; Old = 'SetStatus(SourceLost ? JobStatus.Unplugged :'; New = 'SetStatus('; Test = 'DeviceLostTests' }
 )
 $missed = @(); $n = 0

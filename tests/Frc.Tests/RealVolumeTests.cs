@@ -171,6 +171,32 @@ public class RealVolumeTests
         await Ui0.Click(s, "Dialog0");
     });
 
+    /// <summary>엔진이 보고서에 적은 크기가 맞지 않으면, 도는 동안에도 결과를 하나도 올리지 않는다.</summary>
+    [Fact]
+    public void 다른_장치의_결과는_도는_동안에도_올리지_않는다()
+    {
+        foreach (bool fits in new[] { true, false })
+        {
+            using var t = new Temp();
+            File.WriteAllBytes(t["d.img"], new byte[1 << 20]);
+            using var j = new Holder(RecoveryJob.Create(Lab.Engines, new FakeLocator(p => FakeLocator.On(0, p)), new FakeDevices(), t["w"], JobPlan.ForImage(t["d.img"], Situation.Formatted, [FileKind.Photo])));
+            string dir = j.Job.Ws.EngineDir("photorec");
+            Directory.CreateDirectory(Path.Combine(dir, "recup.1"));
+            File.WriteAllBytes(Path.Combine(dir, "recup.1", "f0000001.jpg"), new byte[10]);
+            File.WriteAllText(Path.Combine(dir, "recup.1", "report.xml"), "<source><image_size>1048576</image_size></source><fileobject><filename>f0000001.jpg</filename><filesize>10</filesize><byte_runs><byte_run offset='0' img_offset='512' len='10'/></byte_runs></fileobject>");
+            var book = new PhotoRecEngine.Book(dir, j.Job.Ws, [], [], _ => fits);
+            Assert.Equal(fits ? 1 : 0, book.Publish());
+            Assert.Equal(!fits, book.Wrong);
+            Assert.Equal(fits ? 1 : 0, j.Job.Store.Count());
+        }
+    }
+
+    sealed class Holder(RecoveryJob job) : IDisposable
+    {
+        public RecoveryJob Job => job;
+        public void Dispose() => job.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+
     [Theory]
     [InlineData(CarveEnd.Completed)]
     [InlineData(CarveEnd.OutOfSpace)]
@@ -199,6 +225,10 @@ public class RealVolumeTests
         var r = await j.DeepAsync([FileKind.Photo]);
         Assert.Equal(CarveEnd.EngineFailed, r.End);
         Assert.Contains("다른 곳을 연", r.Message);
+        Assert.Equal(0, r.Found);
         Assert.Equal(0, j.Store.Count());
+        // 도중에 멈춘 것은 결과 화면과 보고서에도 적힌다
+        Assert.Equal(r.Message, RecoveryJob.Unseen(j.View));
+        Assert.Contains("다른 곳을 연", JobReport.Html(j.Plan, j.Store, new SaveResult(SaveEnd.Completed, t["out"], [], TimeSpan.Zero, null), DateTime.Now, false));
     }
 }

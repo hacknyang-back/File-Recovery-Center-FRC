@@ -75,7 +75,9 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         };
         var screen = new Screen();
         var live = ws.Store.LiveExtents();
-        var book = new Book(dir, ws, live, unread ?? []);
+        // 엔진이 본 장치의 크기가 우리가 고른 볼륨과 맞는지. /dev/sdXN은 크기가 같아야 하고, //./F:는 조금 작게 알려 주는 것까지 받아들인다.
+        bool Fits(long seen) => !src.IsDevice || seen <= src.Length + (1 << 20) && (!name.StartsWith("/dev/", StringComparison.Ordinal) || seen >= src.Length - (1 << 20));
+        var book = new Book(dir, ws, live, unread ?? [], Fits);
         bool space = false;
         long found = 0;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -83,6 +85,8 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         var watch = Task.Run(() => Watch(TimeSpan.FromMilliseconds(700), () =>
         {
             found += book.Publish();
+            if (book.Wrong)
+                stop.Cancel();
             if (WriteGuard.FreeSpace(ws.Path) is long free && free < Reserve)
             {
                 space = true;
@@ -123,14 +127,9 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         bool lost = end == CarveEnd.Completed && src.IsDevice && (gone || Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
         if (lost || gone)
             end = CarveEnd.EngineFailed;
-        // 진짜보다 큰 장치를 봤다면 우리가 고른 볼륨이 아니다. 무엇이 섞였는지 모르므로 결과를 버린다.
-        bool other = src.IsDevice && book.Size > src.Length + (1 << 20);
-        if (other)
-        {
+        bool other = book.Wrong;
+        if (other && !cancel.IsCancellationRequested)
             end = CarveEnd.EngineFailed;
-            ws.Store.Remove(Engine.PhotoRec);
-            found = 0;
-        }
 
         // 이름에 따라 PhotoRec이 아는 크기가 진짜보다 작을 수 있다. 짐작하지 않고 PhotoRec이 스스로 적은 크기와 견준다. 적지 않았으면 모른다고 말한다.
         long? seen = book.Size, tail = src.IsDevice ? seen is { } z ? Math.Max(0, src.Length - z) : null : 0;
@@ -145,14 +144,14 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
             CarveEnd.Completed => "정밀 검색이 끝났습니다.",
             CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
-            _ when other => "정밀 검색이 끝까지 가지 못했습니다. 검색 프로그램이 고른 장치가 아닌 다른 곳을 연 것으로 보여 결과를 버렸습니다.",
+            CarveEnd.EngineFailed when other => "정밀 검색을 하지 못했습니다. 검색 프로그램이 고른 장치가 아닌 다른 곳을 연 것으로 보여 멈췄습니다.",
             _ => $"정밀 검색이 끝까지 가지 못했습니다. {(gone ? SourceReader.LostMessage : lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
         };
         ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 이름 {(src.IsDevice ? name : "이미지")} 본 크기 {seen} / {src.Length} 결과 {found} 올리지 않음 {book.Held} {command}");
         return new CarveResult(end, r, found, book.Held, msg)
         {
             Gaps = end == CarveEnd.Completed ? unseen : "",
-            Opened = book.Started
+            Opened = book.Started && !other
         };
     }
 
@@ -208,7 +207,7 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
     }
 
     /// <summary>report.xml을 덧붙은 만큼만 읽으며 완성된 파일을 결과에 올린다.</summary>
-    internal sealed partial class Book(string dir, Workspace ws, List<Extent> live, IReadOnlyList<Extent> unread)
+    internal sealed partial class Book(string dir, Workspace ws, List<Extent> live, IReadOnlyList<Extent> unread, Func<long, bool>? fits = null)
     {
         long _pos;
         readonly StringBuilder _rest = new();
@@ -218,6 +217,8 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         public bool Started { get; private set; }
         /// <summary>PhotoRec이 보고서에 적은, 자기가 연 장치의 크기.</summary>
         public long? Size { get; private set; }
+        /// <summary>엔진이 다른 장치를 열었다. 거기서 나온 것은 하나도 결과에 올리지 않는다.</summary>
+        public bool Wrong => Size is { } s && fits?.Invoke(s) == false;
         public long Bytes { get; private set; }
         public long Held => _waiting.Count;
 
@@ -232,6 +233,8 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         public long Publish()
         {
             ReadMore();
+            if (Wrong)
+                return 0;
             var still = new List<(string, long, List<Extent>)>();
             var batch = new List<(Candidate, IReadOnlyList<Extent>)>();
             foreach (var w in _waiting)

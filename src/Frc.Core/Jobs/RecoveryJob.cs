@@ -380,6 +380,14 @@ public sealed class RecoveryJob : IAsyncDisposable
         return After(r, f, why, Math.Max(r.Found, Store.CountOf(new Filter { DeletedOnly = true, CarvedOnly = true })));
     }
 
+    /// <summary>정밀 검색이 다 보지 못했으면 그 까닭. 다 봤거나 한 적이 없으면 null이다. 조금 못 본 것도, 도중에 멈춘 것도 여기로 모은다.</summary>
+    public static string? Unseen(JobStore s) => s.Get("deep_end") switch
+    {
+        null => null,
+        nameof(CarveEnd.Completed) => s.Get("deep_gaps"),
+        _ => s.Get("deep")
+    };
+
     /// <summary>두 단계의 끝을 한마디로. 앞 단계가 보지 못한 곳은 뒤 단계가 어떻게 끝나든 지우지 않는다.</summary>
     internal static CarveResult After(CarveResult r, Carve.FollowResult f, string? why, long found) =>
         r with

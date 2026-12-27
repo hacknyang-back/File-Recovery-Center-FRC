@@ -418,8 +418,8 @@ public static class DeepFlow
         if (r.End == CarveEnd.OutOfSpace)
             shell.Tell("작업 폴더의 공간이 거의 찼습니다", r.Message, "멈춘 정밀 검색은 이어할 수 없습니다. 찾을 종류를 줄이거나 공간이 더 있는 디스크를 작업 폴더로 골라 다시 검색해 주세요.");
         else if (r.End == CarveEnd.EngineFailed)
-            shell.Tell("정밀 검색이 끝까지 가지 못했습니다", r.Message, "지금까지 찾은 파일은 저장할 수 있습니다.");
-        else if (r.Gaps.Length > 0 && shell.Current is not SearchPage) // 검색 화면에 있었으면 바로 결과 화면으로 가고, 거기 계속 적혀 있다
+            shell.Tell("정밀 검색이 끝까지 가지 못했습니다", r.Found > 0 ? [r.Message, "지금까지 찾은 파일은 저장할 수 있습니다."] : [r.Message]);
+        else if (r.End == CarveEnd.Completed && r.Gaps.Length > 0 && shell.Current is not SearchPage) // 검색 화면에 있었으면 바로 결과 화면으로 가고, 거기 계속 적혀 있다
             shell.Tell("정밀 검색을 마쳤지만 보지 못한 곳이 있습니다", r.Gaps);
         if (shell.Current is SearchPage)
             shell.Go(new ResultPage(shell));
