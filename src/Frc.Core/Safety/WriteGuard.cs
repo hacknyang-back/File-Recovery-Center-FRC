@@ -90,7 +90,10 @@ public sealed class WriteGuard(IDiskLocator locator, IDeviceCatalog devices, Sou
         return new(Deny.None, p, source.BlockKey is null ? "이미지 파일은 읽기만 하고 덮어쓰지 않습니다." : "원본과 다른 디스크입니다.");
     }
 
-    public static long? FreeSpace(string path)
+    /// <summary>시험에서 디스크가 차 가는 것을 흉내 낼 때만 바꾼다. 흐름마다 따로라서 함께 도는 다른 시험에 영향이 없다.</summary>
+    internal static readonly AsyncLocal<Func<string, long?>?> PretendFree = new();
+    public static long? FreeSpace(string path) => PretendFree.Value is { } f ? f(path) : AskFree(path);
+    static long? AskFree(string path)
     {
         for (string? p = Path.GetFullPath(path); p is not null; p = Path.GetDirectoryName(p))
             if (Win32.GetDiskFreeSpaceExW(p, out long free, out _, out _))

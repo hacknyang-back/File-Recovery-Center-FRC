@@ -34,19 +34,23 @@ static class Score
 
     /// <summary>
     /// 상황별 점수. "이름으로"는 이름과 크기가 같은 후보 가운데 하나라도 SHA-256이 같으면 맞음이다.
-    /// "정밀"은 PhotoRec 결과의 SHA-256이 정답에 있는지만 본다. 마지막 칸은 틀린 내용에 "검사 통과"가 붙은 수다.
+    /// "정밀"은 내용으로 찾은 결과의 SHA-256이 정답에 있는지만 본다. 마지막 칸은 틀린 내용에 "검사 통과"가 붙은 수다.
+    /// 끝내는 값은 <see cref = "Bench.Arena.Judge"/>가 정한다. 거짓 통과만이 아니라 원본이 바뀐 것, 끝까지 못 간 것, 정답이 없는 이미지, 기준보다 덜 되살린 것도 실패다.
     /// </summary>
-    public static async Task<int> Run(string engineRoot, string vhdDir, string answers, string work, string mode, string? only)
+    public static async Task<int> Run(string engineRoot, string vhdDir, string answers, string work, string mode, string? only, string? save = null, string? floor = null)
     {
         using var engines = new EngineCatalog(engineRoot);
         Console.WriteLine("| 이미지 | 지운 파일 | 이름으로: 같음 | 틀림 | 못 찾음 | TSK만 | 사슬 후보 | 정밀: 같음 | 정밀 후보 | 합쳐서 같음 | 맞는 것: 통과 | 의심 | 모름 | 틀린 것: 거짓 통과 | 의심 | 모름 | 원본 그대로 | 초 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
-        int bad = 0;
+        var clockAll = System.Diagnostics.Stopwatch.StartNew();
+        var report = new Bench.Report { Method = mode, Set = only ?? "모두" };
         foreach (string img in Directory.GetFiles(vhdDir).Where(f => Path.GetExtension(f) is ".vhd" or ".img" && (only is null || f.Contains(only))).Order())
         {
             string name = Path.GetFileNameWithoutExtension(img), map = Path.Combine(answers, $"map-{name.Replace("dirlost", "contig")}.json");
             if (!File.Exists(map))
             {
                 Console.WriteLine($"| {name} | 정답 없음 |");
+                report.Unfinished++;
+                report.Notes.Add(name + ": 정답 없음");
                 continue;
             }
 
@@ -71,8 +75,8 @@ static class Score
                 int same = 0, wrong = 0, miss = 0, tsk = 0, both = 0, deep = 0;
                 foreach (var a in truth)
                 {
-                    var named = got.Where(g => g.C.Engine != Engine.PhotoRec && Key(g.C.Name, g.C.Size) == Key(a.Rel, a.Size) && (g.C.Marks & (Mark.StartReused | Mark.NameReused)) == 0).ToList();
-                    bool ok = named.Any(g => g.Sha == a.Sha256), d = got.Any(g => g.C.Engine == Engine.PhotoRec && g.Sha == a.Sha256);
+                    var named = got.Where(g => !g.C.Carved && Key(g.C.Name, g.C.Size) == Key(a.Rel, a.Size) && (g.C.Marks & (Mark.StartReused | Mark.NameReused)) == 0).ToList();
+                    bool ok = named.Any(g => g.Sha == a.Sha256), d = got.Any(g => g.C.Carved && g.Sha == a.Sha256);
                     if (ok)
                         same++;
                     else if (named.Count > 0)
@@ -102,7 +106,7 @@ static class Score
                     {
                         var c = ws.Store.Find(g.C.Id)!;
                         bool right = good.Contains(g.Sha);
-                        if (right || c.Engine == Engine.PhotoRec || truthKeys.Contains(Key(c.Name, c.Size)))
+                        if (right || c.Carved || truthKeys.Contains(Key(c.Name, c.Size)))
                             state[right ? 0 : 1, (int)c.Shown]++;
                         if (right && c.Shown == Shown.Suspect && (c.Marks & Mark.OverlapsLive) == 0)
                             Console.WriteLine($"  맞는데 의심: {c.Engine} {c.Name} {c.Reason} {c.RawMessage}");
@@ -114,19 +118,25 @@ static class Score
                 var liars = got.Where(g =>
                 {
                     var c = ws.Store.Find(g.C.Id)!;
-                    return c.Deleted && c.Shown == Shown.Passed && !good.Contains(g.Sha) && (c.Engine == Engine.PhotoRec || keys.Contains(Key(c.Name, c.Size)));
+                    return c.Deleted && c.Shown == Shown.Passed && !good.Contains(g.Sha) && (c.Carved || keys.Contains(Key(c.Name, c.Size)));
                 }).ToList();
-                bad += liars.Count;
                 string after = HashFile(img);
-                Console.WriteLine($"| {name} | {truth.Count} | {same} | {wrong} | {miss} | {tsk} | {q.SecondCandidates} | {(carve is null ? "-" : deep)} | {got.Count(g => g.C.Engine == Engine.PhotoRec)} | {both} | {state[0, 0]} | {state[0, 1]} | {state[0, 2]} | {liars.Count} | {state[1, 1]} | {state[1, 2]} | {(before == after ? "예" : "아니오!")} | {clock.Elapsed.TotalSeconds:0.0} |");
+                Console.WriteLine($"| {name} | {truth.Count} | {same} | {wrong} | {miss} | {tsk} | {q.SecondCandidates} | {(carve is null ? "-" : deep)} | {got.Count(g => g.C.Carved)} | {both} | {state[0, 0]} | {state[0, 1]} | {state[0, 2]} | {liars.Count} | {state[1, 1]} | {state[1, 2]} | {(before == after ? "예" : "아니오!")} | {clock.Elapsed.TotalSeconds:0.0} |");
                 foreach (var l in liars)
                     Console.WriteLine($"  거짓 통과: {l.C.Engine} {l.C.Folder}/{l.C.Name} {l.C.Size} {l.Sha[..12]}");
-                if (carve is { End: not CarveEnd.Completed })
-                    Console.WriteLine("  " + carve.Message);
+                bool finished = (q.Done || q.NoFileSystem) && carve is null or { End: CarveEnd.Completed };
+                if (!finished)
+                    Console.WriteLine($"  끝까지 못 감: {q.Message} / {carve?.Message}");
+                report.Images++;
+                report.Files += truth.Count;
+                report.Formats[name] = new Bench.Tally { Findable = truth.Count, Same = same, Cut = wrong, Missed = miss, Whole = truth.Count, Both = both, PassedRight = state[0, 0], SuspectRight = state[0, 1] };
+                report.FalsePass += liars.Count;
+                report.SourceChanged += before == after ? 0 : 1;
+                report.Unfinished += finished ? 0 : 1;
             }
         }
 
-        return bad == 0 ? 0 : 1;
+        return Bench.Arena.Finish(report, clockAll.Elapsed.TotalSeconds, save, floor);
     }
 
     sealed class NullHash : Stream

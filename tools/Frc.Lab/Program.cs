@@ -17,9 +17,13 @@ switch (args.FirstOrDefault())
         Console.WriteLine($"{res.End} 0x{res.ExitCode:X8} {res.Took.TotalSeconds:0.00}s 읽음 {res.ReadBytes} 씀 {res.WroteBytes}\n--out\n{text[..Math.Min(4000, text.Length)]}\n--err\n{res.StdErr}");
         return 0;
     case "score":
-        return await HackNyang.Frc.Lab.Score.Run(args[1], args[2], args[3], args[4], args[5], args.ElementAtOrDefault(6)); // <engines> <이미지 폴더> <정답 폴더> <작업 폴더> quick|deep [이름]
+        return await HackNyang.Frc.Lab.Score.Run(args[1], args[2], args[3], args[4], args[5], args.ElementAtOrDefault(6) is { Length: > 0 } one ? one : null, args.ElementAtOrDefault(7), args.ElementAtOrDefault(8)); // <engines> <이미지 폴더> <정답 폴더> <작업 폴더> quick|deep [이름] [결과.json] [기준.json]
     case "bench": // 만든 이미지로만 채점한다. 장치는 조회하지 않는다.
         return await HackNyang.Frc.Lab.Bench.Arena.Run(args[1..]);
+    case "chaos": // 장애를 겹쳐 규칙을 깨 본다
+        return await HackNyang.Frc.Lab.Bench.Chaos.Run(args[1..]);
+    case "victim": // chaos가 띄웠다가 죽이는 쪽
+        return await HackNyang.Frc.Lab.Bench.Chaos.Victim(args[1], args[2], args[3], args[4], args[5]);
     case "good":
         return await HackNyang.Frc.Lab.CheckLab.Good(args[1], args[2], args[3..].SelectMany(a => a.StartsWith('@') ? File.ReadAllLines(a[1..]) : [a]));
     case "harm":

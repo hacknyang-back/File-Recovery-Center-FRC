@@ -98,16 +98,18 @@ public sealed class SourceReader : IDisposable
     }
 
     /// <summary>시험용. 이미지 파일을 도중에 사라질 수 있는 장치인 척 연다.</summary>
-    internal static SourceReader Pretend(string image, Func<bool> gone)
+    internal static SourceReader Pretend(string image, Func<bool> gone, Func<long, int, bool>? bad = null)
     {
         var h = File.OpenHandle(image, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
         return new SourceReader(image, h, RandomAccess.GetLength(h), 512, true)
         {
-            _gone = gone
+            _gone = gone,
+            _bad = bad
         };
     }
 
     Func<bool>? _gone;
+    Func<long, int, bool>? _bad;
     static UnsupportedImageException Refuse(string kind) => new($"{kind} 형식은 이 판에서 읽지 못합니다. raw 이미지(.img, .dd, .raw, .bin)나 고정 크기 VHD를 골라 주세요.");
     /// <summary>
     /// 이동식 드라이브를 일반 권한으로 연다. 요청하는 권한은 GENERIC_READ뿐이다.
@@ -177,6 +179,8 @@ public sealed class SourceReader : IDisposable
             {
                 if (_gone?.Invoke() == true)
                     throw new IOException("없는 장치를 지정했습니다.", unchecked((int)0x800701B1)); // 433
+                if (_bad?.Invoke(a + got, all - got) == true)
+                    throw new IOException("읽기 오류", unchecked((int)0x80070017)); // 23
                 int n = RandomAccess.Read(_h, tmp.AsSpan(got, all - got), a + got);
                 if (n == 0)
                     break;
