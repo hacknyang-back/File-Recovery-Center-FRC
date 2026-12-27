@@ -166,6 +166,8 @@ public static class JpegCheck
         /// <summary>그림은 끝까지 맞지만 통과라고 할 수 없는 까닭.</summary>
         public string? Doubt;
         public bool Inner, Thumbed;
+        /// <summary>사진과 상관없고 확인 값도 없어서 맞는지 볼 수 없는 내용의 길이.</summary>
+        public long Unseen;
         public int Scans;
         public long BadAt = -1;
         public bool Hollow;
@@ -216,7 +218,9 @@ public static class JpegCheck
             return r;
         if (s.Mpf.Any(m => m.At >= end && m.At + m.Size > d.Length))
             return CheckResult.Unsure(Tool, "첫 사진은 끝까지 맞지만, 여러 장을 묶은 파일인데 뒤에 이어져야 할 사진이 없습니다. 뒤가 잘렸을 수 있습니다.", Info(s));
-        return s.Doubt is { } why ? CheckResult.Unsure(Tool, why, Info(s)) : r;
+        if (s.Doubt is { } why)
+            return CheckResult.Unsure(Tool, why, Info(s));
+        return s.Unseen < 4096 ? r : r with { Reason = CheckResult.PassedNote + $" 사진과 함께 든 제조사 자료 {Text.Size(s.Unseen)}는 맞는지 볼 방법이 없어 확인하지 못했습니다." };
     }
 
     /// <summary>Exif 안의 작은 미리보기도 끝까지 풀어 본다. 큰 사진이 멀쩡해도 여기가 깨졌으면 파일의 일부가 다른 내용으로 바뀐 것이다.</summary>
@@ -393,6 +397,8 @@ public static class JpegCheck
             var seg = d.AsSpan(at + 2, len - 2);
             int segAt = at + 2;
             at += len;
+            if (!s.Inner && m is >= 0xE3 and <= 0xEF)
+                s.Unseen += seg.Length;
             try
             {
                 switch (m)

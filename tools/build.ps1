@@ -9,8 +9,12 @@ function Invoke-Tool([string]$exe, [string[]]$with) { & $exe @with; if ($LASTEXI
 
 if (-not $SkipPublish) {
     if (Test-Path $app) { Remove-Item $app -Recurse -Force -Confirm:$false }
-    # 읽기 도구를 먼저, 화면을 나중에 낸다. 두 프로그램이 .NET 파일을 함께 쓴다.
-    foreach ($p in 'Frc.Reader', 'Frc.App') { Invoke-Tool 'dotnet' @('publish', (Join-Path $root "src\$p"), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishReadyToRun=true', '-p:DebugType=none', '-m:2', '-v', 'q', '--nologo', '-o', $app) }
+    Invoke-Tool 'dotnet' @('publish', (Join-Path $root 'src\Frc.App'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishReadyToRun=true', '-p:DebugType=none', '-m:2', '-v', 'q', '--nologo', '-o', $app)
+    # 관리자 권한으로 도는 읽기 도구는 .NET 런타임 없이 네이티브 실행 파일 하나로 낸다. 따로 낸 다음 그 파일만 옮긴다.
+    $native = Join-Path $dist 'reader'; if (Test-Path $native) { Remove-Item $native -Recurse -Force -Confirm:$false }
+    Invoke-Tool 'dotnet' @('publish', (Join-Path $root 'src\Frc.Reader'), '-c', 'Release', '-r', 'win-x64', '-p:DebugType=none', '-v', 'q', '--nologo', '-o', $native)
+    if (Test-Path (Join-Path $native 'frc-reader.dll')) { throw '읽기 도구가 네이티브로 만들어지지 않았습니다.' }
+    Copy-Item (Join-Path $native 'frc-reader.exe') $app
     Get-ChildItem $app -Recurse -Filter *.pdb | Remove-Item -Force -Confirm:$false
 
     # 엔진은 engines.json에 적힌 파일만, 해시가 맞을 때만 넣는다.

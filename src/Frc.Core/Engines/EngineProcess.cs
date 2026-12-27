@@ -60,7 +60,19 @@ public static class EngineProcess
 {
     static readonly Lock ErrorModeGate = new();
     static bool _errorModeSet;
+    /// <summary>시험에서 엔진의 답을 일부러 늦출 때만 쓴다. 시작하기 전과 끝난 뒤에 한 번씩 부른다.</summary>
+    internal static readonly AsyncLocal<Func<Task>?> Late = new();
     public static async Task<EngineResult> RunAsync(EngineSpec spec, Func<Stream, CancellationToken, Task>? onStdout, CancellationToken cancel)
+    {
+        if (Late.Value is not { } late)
+            return await RunNow(spec, onStdout, cancel).ConfigureAwait(false);
+        await late().ConfigureAwait(false);
+        var r = await RunNow(spec, onStdout, cancel).ConfigureAwait(false);
+        await late().ConfigureAwait(false);
+        return r;
+    }
+
+    static async Task<EngineResult> RunNow(EngineSpec spec, Func<Stream, CancellationToken, Task>? onStdout, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(spec.Exe) || !Path.IsPathFullyQualified(spec.WorkDir))

@@ -98,6 +98,69 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         await Ui0.Until(() => s.Current is HomePage, "처음 화면");
         Assert.False(Directory.Exists(folder));
     });
+    /// <summary>
+    /// 엔진의 답이 늦게, 그것도 들쭉날쭉하게 올 때. 사람은 그사이에 다른 화면으로 가고, 거르고, 다시 연다.
+    /// 어느 때에 무엇이 끝나든 잡지 못한 오류가 없고, 끝난 뒤의 답은 빠를 때와 같아야 한다.
+    /// </summary>
+    [EngineFact]
+    public Task 엔진이_늦게_답해도_화면이_꼬이지_않고_같은_답을_보인다() => Ui0.Run(async () =>
+    {
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            using var t = new Temp();
+            var r = new Random(seed);
+            var gate = new Lock();
+            var seen = new List<string>(); // 화면의 변화를 시간순으로 적어 둔다. 틀리면 이것이 단서다
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var s = Ui0.Open(t);
+            void Saw(string what) => seen.Add($"{clock.ElapsedMilliseconds,6}ms {s.Current.GetType().Name} {what}");
+            HackNyang.Frc.Engines.EngineProcess.Late.Value = () =>
+            {
+                lock (gate)
+                    return Task.Delay(r.Next(0, 900));
+            };
+            var wrong = await Ui0.Unhandled(async () =>
+            {
+                await Ui0.Click(s, "Learn");
+                await Ui0.Click(s, "Lesson_practice");
+                await Ui0.Click(s, "StartPractice");
+                await Ui0.Click(s, "Dialog0");
+                await Ui0.Until(() => s.Current is ResultPage, "결과 화면\n" + string.Join("\n", seen));
+                Saw("열림");
+                var page = (ResultPage)s.Current;
+                var job = s.Host.Job!;
+                await Ui0.Until(() => page.Rows.Count == 5, "지운 파일 다섯");
+                // 검사가 끝나기 전에 이것저것 누른다
+                var box = (TextBox)Ui0.Find(s, "Search")!;
+                foreach (string word in new[] { "바다", "", "없는 이름", "" })
+                {
+                    box.Text = word;
+                    await Task.Delay(r.Next(0, 400));
+                    Saw($"찾기 '{word}' {page.Rows.Count}줄 남은 검사 {job.CheckingLeft}");
+                }
+
+                await Ui0.Click(s, "AsTable");
+                await Ui0.Click(s, "AsTiles");
+                // 도중에 처음 화면으로 갔다가 작업 목록에서 다시 연다
+                await s.ReleaseJob();
+                await s.Home();
+                Saw("처음 화면으로");
+                await Ui0.Click(s, "Shelf");
+                await Ui0.Until(() => Buttons(s, "결과 열기").Any(b => b.IsEnabled), "작업 목록");
+                Invoke(Buttons(s, "결과 열기").First(b => b.IsEnabled));
+                await Ui0.Until(() => s.Current is ResultPage { Rows.Count: 5 }, "다시 연 결과");
+                job = s.Host.Job!;
+                Saw("다시 엶");
+                await Ui0.Until(() => job.CheckingLeft == 0 && job.View.Counts(true) is { Passed: 2, Suspect: 2, Unknown: 1 }, "검사\n" + string.Join("\n", seen));
+                await Ui0.Until(() => Ui0.Words(s).Contains("검사 통과 2"), "화면의 수");
+                Saw("검사 끝");
+            });
+            HackNyang.Frc.Engines.EngineProcess.Late.Value = null;
+            Assert.True(wrong.Count == 0, $"씨앗 {seed}\n{string.Join("\n", wrong)}\n{string.Join("\n", seen)}");
+            await s.ReleaseJob();
+            s.Close();
+        }
+    });
     /// <summary>느린 장치를 흉내 낸다. 한 번 읽을 때마다 잠깐 쉰다.</summary>
     internal sealed class Slow(IBlockWalk inner, int ms) : IBlockWalk
     {
@@ -214,7 +277,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         var page = new ResultPage(s);
         s.Go(page);
         await Ui0.Until(() => page.Rows.Count == N, "목록", 90);
-        double open = watch.Worst(), table, tiles, peers;
+        double open = watch.Worst("목록"), table, tiles, peers;
         await Ui0.Click(s, "AsTable");
         foreach (int i in new[]
         {
@@ -233,11 +296,11 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
             await Task.Delay(30);
         }
 
-        table = watch.Worst();
+        table = watch.Worst("격자로 바꾸기");
         Assert.Equal("사진_0250000.xyz", ((ResultRow)page.Table.SelectedItem).Name);
         Assert.True(Ui0.All<ListViewItem>(page.Table).Count() < 100);
         await Ui0.Click(s, "AsTiles");
-        watch.Worst();
+        double swap = watch.Worst("격자");
         var panel = Ui0.All<TilePanel>(page.TilesBox).First();
         foreach (int i in new[]
         {
@@ -256,7 +319,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
             await Task.Delay(30);
         }
 
-        tiles = watch.Worst();
+        tiles = watch.Worst("격자에서 고르기");
         Assert.True(Ui0.All<ListBoxItem>(page.TilesBox).Count() < 100);
         Assert.Contains(Ui0.All<ListBoxItem>(page.TilesBox), i => i.DataContext is ResultRow { Name: "사진_0250000.xyz" });
         Ui0.Key(page.TilesBox, Key.Right);
@@ -267,7 +330,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal(250_001 + panel.Columns, page.TilesBox.SelectedIndex);
         Ui0.Key(page.TilesBox, Key.Space);
         await Ui0.Until(() => Ui0.Words(s).Contains("1개 선택"), "Space로 고르기");
-        watch.Worst();
+        double pick = watch.Worst("낭독기");
         foreach (var l in new UIElement[]
         {
             page.TilesBox,
@@ -278,37 +341,68 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
             _ = UIElementAutomationPeer.CreatePeerForElement(l).GetChildren()?.Count;
         await Ui0.Idle();
         await Task.Delay(30);
-        peers = watch.Worst();
+        peers = watch.Worst("전체 선택");
         await Ui0.Click(s, "SelectAll");
         await Ui0.Until(() => Ui0.Words(s).Contains("1,000,000개 선택"), "전체 선택", 60);
         double all = watch.Worst();
-        output.WriteLine($"가장 오래 멈춘 시간(ms): 열기 {open:0}, 목록 {table:0}, 격자 {tiles:0}, 낭독기 {peers:0}, 전체 선택 {all:0}");
-        Assert.True(new[] { open, table, tiles, peers, all }.Max() < 1500);
+        output.WriteLine($"가장 오래 멈춘 시간(ms): 열기 {open:0}, 목록 {table:0}, 격자 {tiles:0}, 낭독기 {peers:0}, 전체 선택 {all:0}, 격자로 바꾸기 {swap:0}, 격자에서 고르기 {pick:0}\n{watch.Log}");
+        Assert.True(new[] { open, table, tiles, peers, all, swap, pick }.Max() < 1500, watch.Log);
     });
-    /// <summary>화면 스레드가 가장 오래 멈춘 시간을 잰다.</summary>
+    /// <summary>
+    /// 화면 스레드가 가장 오래 멈춘 시간을 잰다. 0.1초 넘게 멈춘 때는 언제, 어느 단계에서, 화면이 무슨 일을 하다가, 그 가운데 메모리 정리(GC)가 얼마였는지를 시간순으로 적는다.
+    /// 가끔 실패할 때 시험 탓인지 화면 탓인지를 이 기록으로 가린다.
+    /// </summary>
     sealed class Watch : IDisposable
     {
         readonly System.Windows.Threading.DispatcherTimer _t;
         readonly System.Diagnostics.Stopwatch _c = System.Diagnostics.Stopwatch.StartNew();
+        readonly System.Windows.Threading.DispatcherHooks _hooks = System.Windows.Threading.Dispatcher.CurrentDispatcher.Hooks;
+        readonly List<string> _log = [];
+        readonly Stack<(double At, TimeSpan Gc)> _open = new();
         double _last, _worst;
+        TimeSpan _gc = GC.GetTotalPauseDuration();
+        public string Stage { get; set; } = "열기";
         public Watch()
         {
             _t = new(TimeSpan.FromMilliseconds(5), System.Windows.Threading.DispatcherPriority.Input, (_, _) =>
             {
                 double n = _c.Elapsed.TotalMilliseconds;
+                var gc = GC.GetTotalPauseDuration();
+                if (n - _last > 100)
+                    _log.Add($"{_last,7:0}ms부터 {n - _last,5:0}ms 멈춤 [{Stage}] GC {(gc - _gc).TotalMilliseconds:0}ms");
                 _worst = Math.Max(_worst, n - _last);
                 _last = n;
+                _gc = gc;
             }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
             _last = _c.Elapsed.TotalMilliseconds;
+            _hooks.OperationStarted += Begin;
+            _hooks.OperationCompleted += End;
         }
 
-        public double Worst()
+        void Begin(object? _, System.Windows.Threading.DispatcherHookEventArgs e) => _open.Push((_c.Elapsed.TotalMilliseconds, GC.GetTotalPauseDuration()));
+        void End(object? _, System.Windows.Threading.DispatcherHookEventArgs e)
+        {
+            if (!_open.TryPop(out var o) || _c.Elapsed.TotalMilliseconds - o.At < 100)
+                return;
+            string name = typeof(System.Windows.Threading.DispatcherOperation).GetProperty("Name", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(e.Operation) as string ?? "?";
+            _log.Add($"{o.At,7:0}ms부터 {_c.Elapsed.TotalMilliseconds - o.At,5:0}ms 한 가지 일 [{Stage}] {e.Operation.Priority} {name} GC {(GC.GetTotalPauseDuration() - o.Gc).TotalMilliseconds:0}ms");
+        }
+
+        public string Log => string.Join("\n", _log);
+        public double Worst(string next = "")
         {
             double w = _worst;
             _worst = 0;
+            if (next.Length > 0)
+                Stage = next;
             return w;
         }
 
-        public void Dispose() => _t.Stop();
+        public void Dispose()
+        {
+            _t.Stop();
+            _hooks.OperationStarted -= Begin;
+            _hooks.OperationCompleted -= End;
+        }
     }
 }

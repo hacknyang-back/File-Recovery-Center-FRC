@@ -39,6 +39,12 @@ static class Corpus
         var bad = new List<Extent>();
         if (kind == "읽기 오류")
             bad = Break(r, image, puts);
+        return new Scene(image, kind, Truths(image, puts.Select(p => (p.Name, p.M, p.Runs, p.Live))), bad, kind != "목록 없음");
+    }
+
+    /// <summary>다 만든 이미지에서 파일마다 제자리를 다시 읽어 정답을 적는다.</summary>
+    public static List<Truth> Truths(string image, IEnumerable<(string Name, Made M, List<Extent> Runs, bool Live)> puts)
+    {
         var files = new List<Truth>();
         using (var s = File.OpenRead(image))
             foreach (var p in puts)
@@ -57,7 +63,7 @@ static class Corpus
                 files.Add(new Truth(p.Name, p.M.Ext, p.M.What, b.Length, Sha(p.M.Data), p.Runs, p.Live, b.AsSpan().SequenceEqual(p.M.Data), [.. p.M.Inner.Select(i => Sha(i))]));
             }
 
-        return new Scene(image, kind, files, bad, kind != "목록 없음");
+        return files;
     }
 
     static List<Put> Fs(Random r, Making make, string image, string kind)

@@ -232,7 +232,11 @@ static class Chaos
 
             if (c.Shown != Shown.Passed)
                 continue;
-            if (sha is not null && !truth.Contains(sha))
+            // 이미지에서 이미 덮인 파일을 그 자리 그대로 꺼냈는데 형식에 확인 값이 없어 검사가 알 수 없었던 것. 얼마나 되는지는 채점(bench)이 거짓 통과로 센다.
+            // 여기서는 장애 때문에 생긴 거짓만 규칙이 깨진 것으로 본다. 센 수는 끝에 적는다.
+            if (sha is not null && !truth.Contains(sha) && s.Files.Any(f => !f.Whole && f.Start == c.Start && f.Size == c.Size) && sha == AsIs(s.Image, c.Start, c.Size))
+                Interlocked.Increment(ref Blind);
+            else if (sha is not null && !truth.Contains(sha))
                 broken.Add($"규칙 3: 정답과 다른 내용에 검사 통과가 붙었습니다. {c.Engine} {c.Name} {c.Size} 자리 {c.Start}");
             if (job.Store.Extents(c.Id).Any(x => bad.Any(b => b.Start < x.Start + x.Length && x.Start < b.Start + b.Length)))
                 broken.Add($"규칙 3: 읽지 못한 자리가 든 파일에 검사 통과가 붙었습니다. {c.Engine} {c.Name}");
@@ -242,6 +246,17 @@ static class Chaos
             foreach (string f in Directory.EnumerateFiles(save, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(Saver.Temporary)))
                 if (new FileInfo(f).Length > 0 && !shas.Contains(Hash(f)))
                     broken.Add($"규칙 5: 저장 폴더에 제 이름을 단 반쪽 파일이 있습니다. {Path.GetFileName(f)}");
+    }
+
+    /// <summary>검사가 원리상 알 수 없었던 손상의 수.</summary>
+    public static int Blind;
+    static string AsIs(string image, long at, long size)
+    {
+        var b = new byte[size];
+        using var s = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        s.Position = at;
+        s.ReadExactly(b);
+        return Convert.ToHexStringLower(SHA256.HashData(b));
     }
 
     sealed class Empty : IDeviceCatalog
@@ -343,6 +358,7 @@ static class Chaos
             Interlocked.Increment(ref done);
         });
         Console.WriteLine($"{done}판 가운데 {bad}판에서 깨짐. 겹친 장애: {string.Join(", ", used.OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Value}"))}");
+        Console.WriteLine($"이미지에서 이미 덮여 있었고 형식에 확인 값이 없어 검사가 알 수 없었던 파일 {Blind}개(깨진 것으로 세지 않음. 채점에서는 거짓 통과로 센다)");
         return bad == 0 && done == count ? 0 : 1;
     }
 }

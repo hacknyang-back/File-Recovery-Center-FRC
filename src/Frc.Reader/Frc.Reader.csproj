@@ -6,7 +6,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 관리자 권한으로 도는 프로그램이므로, 환경 변수(DOTNET_STARTUP_HOOKS)로 심은 코드를 싣지 않는다. -->
     <StartupHookSupport>false</StartupHookSupport>
+    <!--
+      배포판은 네이티브 실행 파일 하나로 낸다. .NET 런타임을 따로 싣지 않으므로 CORECLR_PROFILER_PATH, DOTNET_GCPath 같은 환경 변수로 남의 DLL을 끼워 넣을 자리가 없다.
+      0x800: 실행 파일이 쓰는 Windows DLL을 System32에서만 찾는다. 빌드에는 Visual Studio의 C++ 도구가 필요하다(README).
+    -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
     <AssemblyTitle>복구냥 장치 읽기 도구</AssemblyTitle>
   </PropertyGroup>
+  <ItemGroup><LinkerArg Include="/DEPENDENTLOADFLAG:0x800" /></ItemGroup>
   <ItemGroup><ProjectReference Include="..\Frc.Core\Frc.Core.csproj" /></ItemGroup>
 </Project>

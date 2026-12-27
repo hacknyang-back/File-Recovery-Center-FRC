@@ -4,6 +4,7 @@ using HackNyang.Frc.Check;
 using HackNyang.Frc.Engines;
 using HackNyang.Frc.Jobs;
 using HackNyang.Frc.Lab.Bench;
+using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Tests;
@@ -298,7 +299,7 @@ public class FollowTests
     [Fact]
     public void 큰_사진이_멀쩡해도_미리보기나_설명_글이_깨졌으면_통과라고_하지_않는다()
     {
-        int n = 0;
+        int n = 0, missed = 0;
         foreach (var m in Variety(22, 600).Where(m => m.What is "미리보기가 든 사진" or "긴 주석이 든 사진" && m.Data.Length > 4000))
         {
             var d = (byte[])m.Data.Clone();
@@ -307,11 +308,20 @@ public class FollowTests
                 continue;
             Assert.Equal(CheckState.FullPassed, JpegCheck.Run(d).State);
             d.AsSpan(at, 200).Clear();
-            Assert.Equal(Shown.Unknown, Candidate.Of(JpegCheck.Run(d).State));
+            var r = JpegCheck.Run(d);
             n++;
+            if (r.State != CheckState.FullPassed)
+            {
+                Assert.Equal(Shown.Unknown, Candidate.Of(r.State));
+                continue;
+            }
+
+            // 0은 JPEG에서 올바른 숫자이기도 해서, 아주 드물게 조각 수까지 맞아떨어진다. 미리보기가 아닌 설명 글에서는 그런 일이 없어야 한다.
+            Assert.Equal("미리보기가 든 사진", m.What);
+            missed++;
         }
 
-        Assert.True(n > 20, n.ToString());
+        Assert.True(n > 20 && missed * 20 <= n, $"{n}개 가운데 {missed}개를 놓침");
         var zip = Variety(23, 600).First(m => m.What == "설명이 붙은 ZIP" && m.Data.Length > 3000 && m.Data[^900] == 'x').Data;
         Assert.Equal(CheckState.FullPassed, ZipCheck.Run(new MemoryStream(zip), ".zip", default).State);
         zip.AsSpan(zip.Length - 800, 512).Clear();
@@ -340,6 +350,80 @@ public class FollowTests
         var r = await new Saver(b.X, b.Ws).SaveAsync(b.T["out"], [c.Id, 999], new SaveOptions(), null, default);
         Assert.Equal((2, 1), (r.Items.Count, r.Failed));
         Assert.Contains("다시 골라", r.Items.Single(i => i.Id == 999).Problem);
+    }
+
+    [Fact]
+    public void 확인할_수_없는_제조사_자료가_들었으면_그렇다고_말한다()
+    {
+        var m = Variety(24, 900).First(m => m.What == "제조사 자료가 든 사진" && m.Data.Length > 20_000);
+        var r = JpegCheck.Run(m.Data);
+        Assert.Equal(CheckState.FullPassed, r.State);
+        Assert.Contains("제조사 자료", r.Reason);
+        Assert.Equal(CheckResult.PassedNote, JpegCheck.Run(Samples.Jpeg(1)).Reason);
+    }
+
+    [Fact]
+    public void 늦게_끝난_가벼운_검사가_전체_검사의_결론을_덮지_못한다()
+    {
+        using var b = Bed.Make(new byte[4096]);
+        foreach (var known in new[] { CheckState.SamplePassed, CheckState.FullPassed, CheckState.PartlyDamaged, CheckState.CannotOpen })
+        {
+            var c = b.PhotoRec($"f{(int)known:0000000}.mp4", 512, Samples.Bytes(100, 1));
+            var store = b.Ws.Store;
+            store.SetCheck(c.Id, CheckState.FormatOnly, "구조만", "가벼움", null, false);
+            store.SetCheck(c.Id, known, "끝까지 봄", "전체", null, false);
+            foreach (var light in new[] { CheckState.FormatOnly, CheckState.PreviewOnly })
+                Assert.Equal((known, "끝까지 봄"), store.SetCheck(c.Id, light, "구조만", "가벼움", null, false));
+            Assert.Equal((known, "전체"), (store.Find(c.Id)!.State, store.Find(c.Id)!.Tool));
+        }
+    }
+
+    // ── 규칙 2: 원본이 있는 디스크에 저장하지 않는다 ──
+    [Fact]
+    public void 디스크를_어떻게_섞어_꽂아도_원본이_있는_곳에는_한_파일도_만들지_않는다()
+    {
+        var r = new Random(77);
+        int allowed = 0, stopped = 0;
+        for (int round = 0; round < 1500; round++)
+        {
+            using var t = round % 25 == 0 ? new Temp() : null; // 진짜 폴더를 만드는 판은 가끔만
+            var source = FakeDevices.Usb(r.Next(1, 5), "원본");
+            int target = r.Next(0, 6);
+            var list = new List<DiskInfo> { source };
+            for (int n = 0; n < 6; n++)
+                if (n != source.Number && r.Next(4) != 0) // 넷에 하나는 목록에서 빠진다(정체를 모르는 디스크)
+                    list.Add(r.Next(6) == 0 ? FakeDevices.Usb(n, "") with { Model = DiskInfo.NoModel } : FakeDevices.Usb(n, "S" + n));
+            var devices = new FakeDevices([.. list.OrderBy(_ => r.Next())]);
+            int[] on = r.Next(5) == 0 ? [target, r.Next(0, 6)] : [target]; // 여러 디스크에 걸친 볼륨
+            var kind = r.Next(8) == 0 ? PlaceKind.Unknown : PlaceKind.Physical;
+            int[] now = on;
+            var guard = new WriteGuard(new FakeLocator(p => new Place(kind, kind == PlaceKind.Unknown ? [] : now, p, "NTFS")), devices, SourceRef.Device(source, null));
+            bool sure = kind == PlaceKind.Physical && on.All(n => n != source.Number && devices.Disks.Any(d => d.Number == n && d.Identified));
+            var v = guard.Check(@"D:\out");
+            if (kind == PlaceKind.Unknown || on.Contains(source.Number) || on.Any(n => !devices.Disks.Any(d => d.Number == n && d.Identified)))
+                Assert.False(v.Ok, $"판 {round}: {string.Join(",", on)} 원본 {source.Number}");
+            Assert.Equal(sure, v.Ok);
+            if (v.Ok)
+                allowed++;
+            else
+                stopped++;
+            if (t is null)
+                continue;
+            if (!v.Ok)
+            {
+                Assert.Throws<GuardException>(() => new SafeRoot(guard, t["out"]));
+                Assert.False(Directory.Exists(t["out"])); // 폴더를 만드는 것도 쓰기다
+                continue;
+            }
+
+            using var root = new SafeRoot(guard, t["out"]);
+            root.Create("하나.bin").Dispose();
+            now = [source.Number]; // 저장하는 사이에 그 폴더가 원본 디스크가 되었다
+            Assert.Throws<GuardException>(() => root.Create("둘.bin"));
+            Assert.Equal(["하나.bin"], Directory.GetFiles(t["out"]).Select(Path.GetFileName)!);
+        }
+
+        Assert.True(allowed > 200 && stopped > 200, $"{allowed} {stopped}");
     }
 
     // ── 채점의 끝내는 값 ──

@@ -157,6 +157,14 @@ public sealed class JobStore : IDisposable
         (CheckState, string) last = (s, reason);
         _db.Transaction(() =>
         {
+            // 가벼운 검사는 이미 난 결론을 덮지 못한다. 뒤에서 도는 검사와 사용자가 시킨 전체 검사는 서로 다른 스레드에서 끝나므로, 가벼운 쪽이 늦게 끝날 수 있다.
+            // (v0.2.0의 채점에서 찾았다. 전체 검사로 "손상 의심"이 된 영상이 "구조만 확인"으로 되돌아갔다.)
+            if (s is CheckState.FormatOnly or CheckState.PreviewOnly && _db.Query("SELECT state,reason FROM candidate WHERE id=? AND state IN (3,4,5,6)", r => ((CheckState)r.Int(0), r.Text(1) ?? ""), id).ToList() is [var known])
+            {
+                last = known;
+                return;
+            }
+
             _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=CASE WHEN ? THEN marks|128 ELSE marks&~128 END WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
             Weigh(" AND id=?", id);
             last = _db.Query("SELECT state,reason FROM candidate WHERE id=?", r => ((CheckState)r.Int(0), r.Text(1) ?? ""), id).DefaultIfEmpty(last).First();

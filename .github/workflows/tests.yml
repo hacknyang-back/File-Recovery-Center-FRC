@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bench:
-        description: '채점만 돌릴 때 줄 인자. 예: seed=1 count=600 way=photorec 또는 chaos seed=1 count=200 (비우면 자동 시험)'
+        description: '채점만 돌릴 때 줄 인자. 예: seed=1 count=600 way=photorec, chaos seed=1 count=200, ntfs count=20, million 8, unguard, release (비우면 자동 시험)'
         default: ''
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
       - name: 시험
         run: dotnet test tests/Frc.Tests -c Release --logger "console;verbosity=normal"
   bench:
-    if: ${{ inputs.bench }}
+    if: ${{ inputs.bench && inputs.bench != 'release' }}
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -51,11 +51,24 @@ jobs:
           BENCH: ${{ inputs.bench }}
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          if ($env:BENCH -eq 'unguard') { tools\unguard.ps1; exit $LASTEXITCODE }
+          if ($env:BENCH -match '^million (\d+)$') {
+            # 100만 개 화면 시험을 되풀이해, 멈춘 때를 시간순으로 남긴다. 짝수 번에는 다른 무거운 시험과 함께 돌린다.
+            $bad = 0
+            dotnet build tests/Frc.Tests -c Release -v quiet
+            foreach ($n in 1..[int]$Matches[1]) {
+              $also = if ($n % 2) { '' } else { '|FullyQualifiedName~FollowTests|FullyQualifiedName~CheckTests' }
+              dotnet test tests/Frc.Tests -c Release --no-build --filter "FullyQualifiedName~100만_개여도$also" --logger 'console;verbosity=detailed' | Select-String '멈춤|멈춘|한 가지 일|\[FAIL\]|Failed:' | ForEach-Object { "$n $_" }
+              if ($LASTEXITCODE) { $bad++ }
+            }
+            "실패 $bad"
+            exit $bad
+          }
           dotnet build tools/Frc.Lab -c Release -v quiet
           $out = "$env:RUNNER_TEMP\result.json"
           $rest = @($env:BENCH -split ' ' | Where-Object { $_ })
           $what = 'bench'
-          if ($rest[0] -eq 'chaos') { $what = 'chaos'; $rest = @($rest | Select-Object -Skip 1) }
+          if ($rest[0] -in 'chaos', 'ntfs') { $what = $rest[0]; $rest = @($rest | Select-Object -Skip 1) }
           tools\Frc.Lab\bin\Release\net10.0-windows\frc-lab.exe $what engines=engines "work=$env:RUNNER_TEMP\bench" jobs=4 "out=$out" @rest
           $code = $LASTEXITCODE
           if (Test-Path $out) { Write-Host "RESULT-BEGIN"; Get-Content $out -Encoding utf8 | Write-Host; Write-Host "RESULT-END" }
