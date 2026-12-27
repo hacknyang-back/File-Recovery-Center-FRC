@@ -50,7 +50,8 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         if (formats.Count == 0)
             throw new ArgumentException("찾을 종류가 없습니다.");
         string command = "partition_none,options,paranoid,keep_corrupted_file,fileopt,everything,disable," + string.Concat(formats.Select(f => f + ",enable,")) + "wholespace,search";
-        var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", "recup", "/cmd", src.Path, command], dir)
+        string name = src.EngineName;
+        var spec = new EngineSpec(engines.PhotoRec, ["/log", "/d", "recup", "/cmd", name, command], dir)
         {
             TimeLimit = TimeSpan.FromDays(3),
             StallLimit = TimeSpan.FromMinutes(10),
@@ -106,14 +107,22 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         bool lost = end == CarveEnd.Completed && src.IsDevice && (gone || Ends(src) is not { } after || before is null || !after.AsSpan().SequenceEqual(before) || File.ReadLines(log).Any(l => LostReads(l, src.Length / src.Sector)));
         if (lost || gone)
             end = CarveEnd.EngineFailed;
+        // 이름에 따라 PhotoRec이 아는 크기가 진짜보다 작을 수 있다. 짐작하지 않고 PhotoRec이 스스로 적은 크기와 견준다. 적지 않았으면 모른다고 말한다.
+        long? seen = book.Size, tail = src.IsDevice ? seen is { } z ? Math.Max(0, src.Length - z) : null : 0;
+        string unseen = tail switch
+        {
+            0 => "",
+            null => " 다만 장치의 맨 끝까지 봤는지 확인하지 못했습니다. 끝부분에 있던 파일은 빠졌을 수 있습니다.",
+            { } n => $" 다만 장치의 맨 끝 {Text.Size(n)}는 이 방법으로 볼 수 없어, 그 자리에 있던 파일은 빠졌을 수 있습니다."
+        };
         string msg = end switch
         {
-            CarveEnd.Completed => "정밀 검색이 끝났습니다.",
+            CarveEnd.Completed => "정밀 검색이 끝났습니다." + unseen,
             CarveEnd.OutOfSpace => $"임시 파일을 둘 공간이 부족해 정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             CarveEnd.Cancelled => $"정밀 검색을 멈췄습니다. 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
             _ => $"정밀 검색이 끝까지 가지 못했습니다. {(gone ? SourceReader.LostMessage : lost ? "장치에서 읽지 못한 곳이 있습니다. 연결이 끊겼거나 장치가 고장 나고 있을 수 있습니다." : r.Ok ? "검색 프로그램이 명령을 알아듣지 못했습니다." : r.Describe())} 그때까지 찾은 {Text.Count(found)}개는 볼 수 있습니다.",
         };
-        ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 결과 {found} 올리지 않음 {book.Held} {command}");
+        ws.Store.Log("photorec", $"{end} 코드 {r.ExitCode} {r.Took.TotalSeconds:0.0}초 이름 {(src.IsDevice ? name : "이미지")} 본 크기 {seen} / {src.Length} 결과 {found} 올리지 않음 {book.Held} {command}");
         return new CarveResult(end, r, found, book.Held, msg);
     }
 
@@ -177,9 +186,13 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
         List<(string Name, long Size, List<Extent> Runs)> _waiting = [];
         readonly HashSet<string> _done = new(StringComparer.OrdinalIgnoreCase);
         public bool Started { get; private set; }
+        /// <summary>PhotoRec이 보고서에 적은, 자기가 연 장치의 크기.</summary>
+        public long? Size { get; private set; }
         public long Bytes { get; private set; }
         public long Held => _waiting.Count;
 
+        [GeneratedRegex(@"<image_size>(\d+)</image_size>")]
+        private static partial Regex ImageSize();
         [GeneratedRegex(@"<filename>([^<]*)</filename>")]
         private static partial Regex Name();
         [GeneratedRegex(@"<filesize>(\d+)</filesize>")]
@@ -239,6 +252,8 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
 
             string text = _rest.ToString();
             int at = 0;
+            if (Size is null && ImageSize().Match(text) is { Success: true } whole && long.TryParse(whole.Groups[1].Value, out long size0))
+                Size = size0;
             const string open = "<fileobject>", close = "</fileobject>";
             while (text.IndexOf(open, at, StringComparison.Ordinal) is >= 0 and int o && text.IndexOf(close, o, StringComparison.Ordinal) is >= 0 and int e)
             {

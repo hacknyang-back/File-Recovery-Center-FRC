@@ -17,6 +17,34 @@ public sealed class SourceReader : IDisposable
     /// <summary>읽는 도중에 장치가 사라졌는지. 한 번 끊긴 핸들은 다시 꽂아도 살아나지 않으므로 새로 열어야 한다.</summary>
     public bool Lost { get; private set; }
 
+    /// <summary>
+    /// PhotoRec에 넘길 이름. PhotoRec은 Cygwin 프로그램이라 진짜 장치의 \\.\F: 꼴을 열지 못한다(2026-12-27 진짜 USB에서 나온 결함).
+    /// 이미 열어 둔 핸들에 디스크와 파티션 번호를 물으므로, 이름은 언제나 지금 읽고 있는 바로 그 볼륨이다. 다시 꽂으면 번호가 바뀔 수 있어 켤 때마다 묻는다.
+    /// </summary>
+    public string EngineName
+    {
+        get
+        {
+            if (_engineName != null)
+                return _engineName;
+            if (!IsDevice || !Path.StartsWith(@"\\.\", StringComparison.Ordinal))
+                return Path;
+            return Win32.Ioctl(_h, Win32.IOCTL_STORAGE_GET_DEVICE_NUMBER, [], 12) is { Length: >= 12 } n ? CygwinName(Path, BitConverter.ToInt32(n, 4), BitConverter.ToInt32(n, 8)) : CygwinName(Path, -1, -1);
+        }
+    }
+
+    /// <summary>
+    /// 1번 디스크의 첫째 파티션은 /dev/sdb1, 26번 디스크는 sdaa다. 번호가 없거나 Cygwin이 아는 범위를 넘으면 //./F:로 연다.
+    /// //./F:는 크기를 조금 작게 알려 줘서 끝부분이 빠질 수 있으므로 다른 길이 없을 때만 쓴다. 빠졌는지는 <see cref="Engines.PhotoRecEngine"/>이 재서 알린다.
+    /// </summary>
+    internal static string CygwinName(string path, int disk, int part)
+    {
+        if (disk is < 0 or > 127 || part is < 1 or > 15)
+            return "//./" + path[4..];
+        string letters = disk < 26 ? "" : ((char)('a' + disk / 26 - 1)).ToString();
+        return $"/dev/sd{letters}{(char)('a' + disk % 26)}{part}";
+    }
+
     public const string LostMessage = "원본 장치의 연결이 끊겼습니다.";
     /// <summary>장치 없음, 준비 안 됨, 연결 끊김처럼 "사라졌다"는 뜻의 Windows 오류. 읽기 오류(불량 섹터)와는 다르다.</summary>
     static bool MeansLost(int code) => code is 1167 or 21 or 55 or 433 or 1617 or 1006 or 6 or 2;
@@ -98,16 +126,25 @@ public sealed class SourceReader : IDisposable
     }
 
     /// <summary>시험용. 이미지 파일을 도중에 사라질 수 있는 장치인 척 연다.</summary>
-    internal static SourceReader Pretend(string image, Func<bool> gone, Func<long, int, bool>? bad = null)
+    internal static SourceReader Pretend(string image, Func<bool> gone, Func<long, int, bool>? bad = null, string? engineName = null)
     {
         var h = File.OpenHandle(image, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
         return new SourceReader(image, h, RandomAccess.GetLength(h), 512, true)
         {
             _gone = gone,
-            _bad = bad
+            _bad = bad,
+            _engineName = engineName
         };
     }
 
+    /// <summary>시험용. 이 장치를 엔진에게 다른 이름으로 알려 준다.</summary>
+    internal SourceReader Named(string engineName)
+    {
+        _engineName = engineName;
+        return this;
+    }
+
+    string? _engineName;
     Func<bool>? _gone;
     Func<long, int, bool>? _bad;
     static UnsupportedImageException Refuse(string kind) => new($"{kind} 형식은 이 판에서 읽지 못합니다. raw 이미지(.img, .dd, .raw, .bin)나 고정 크기 VHD를 골라 주세요.");
