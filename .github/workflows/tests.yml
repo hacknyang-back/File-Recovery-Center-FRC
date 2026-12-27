@@ -56,14 +56,18 @@ jobs:
             # 100만 개 화면 시험을 되풀이해, 멈춘 때를 시간순으로 남긴다. 짝수 번에는 다른 무거운 시험과 함께 돌린다.
             $bad = 0
             dotnet build tests/Frc.Tests -c Release -v quiet
+            # 멈춘 순간의 호출 경로를 뜨는 Microsoft의 도구. 이 되풀이 시험에서만 쓰고 제품에는 들어가지 않는다
+            dotnet tool install --global dotnet-stack | Out-Host; $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+            $env:FRC_STACKS = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\stacks").FullName
             foreach ($n in 1..[int]$Matches[1]) {
               # 셋에 한 번은 CPU를 모두 쓰는 프로그램 여덟 개를 함께 돌린다
               $busy = if ($n % 3 -eq 0) { 1..8 | ForEach-Object { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'while ($true) {}' -PassThru -WindowStyle Hidden } }
-              $also = if ($n % 2) { '' } else { '|FullyQualifiedName~FollowTests|FullyQualifiedName~CheckTests|FullyQualifiedName~ChaosTests|FullyQualifiedName~SetupTests' }
+              $also = if ($n % 4 -eq 1) { '' } else { '|FullyQualifiedName~FollowTests|FullyQualifiedName~CheckTests|FullyQualifiedName~ChaosTests|FullyQualifiedName~SetupTests' }
               dotnet test tests/Frc.Tests -c Release --no-build --filter "FullyQualifiedName~100만_개여도$also" --logger 'console;verbosity=detailed' | Select-String '멈춤|멈춘|한 가지 일|\[FAIL\]|Failed:' | ForEach-Object { "$n $_" }
               if ($LASTEXITCODE) { $bad++ }
               $busy | Where-Object { $_ } | Stop-Process -Force
             }
+            foreach ($f in Get-ChildItem $env:FRC_STACKS -File) { "=== 호출 경로 $($f.Name)"; Get-Content $f.FullName -Encoding UTF8 | Select-Object -First 400 }
             "실패 $bad"
             exit $bad
           }

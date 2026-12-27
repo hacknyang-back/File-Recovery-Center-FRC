@@ -418,11 +418,37 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         double _last, _worst;
         TimeSpan _gc = GC.GetTotalPauseDuration();
         public string Stage { get; set; } = "열기";
+        long _beat = System.Diagnostics.Stopwatch.GetTimestamp();
+        readonly Timer? _dog;
+        int _biting;
+        /// <summary>FRC_STACKS에 폴더를 적어 두면, 0.7초 넘게 멈춘 바로 그때 모든 스레드의 호출 경로를 떠 둔다(dotnet-stack이 깔린 GitHub의 되풀이 시험에서만 쓴다).</summary>
+        void Bite(object? _)
+        {
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(Interlocked.Read(ref _beat)).TotalMilliseconds < 700 || Interlocked.Exchange(ref _biting, 1) == 1)
+                return;
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("dotnet-stack", ["report", "-p", Environment.ProcessId.ToString()]) { RedirectStandardOutput = true, UseShellExecute = false })!;
+                File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("FRC_STACKS")!, $"{Environment.ProcessId}-{_c.ElapsedMilliseconds}.txt"), $"{Stage}\n" + p.StandardOutput.ReadToEnd());
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+            {
+            }
+            finally
+            {
+                Thread.Sleep(2000);
+                Volatile.Write(ref _biting, 0);
+            }
+        }
+
         public Watch()
         {
+            if (Environment.GetEnvironmentVariable("FRC_STACKS") is { Length: > 0 })
+                _dog = new Timer(Bite, null, 100, 100);
             _t = new(TimeSpan.FromMilliseconds(5), System.Windows.Threading.DispatcherPriority.Input, (_, _) =>
             {
                 double n = _c.Elapsed.TotalMilliseconds;
+                Interlocked.Exchange(ref _beat, System.Diagnostics.Stopwatch.GetTimestamp());
                 var gc = GC.GetTotalPauseDuration();
                 if (n - _last > 100)
                     _log.Add($"{_last,7:0}ms부터 {n - _last,5:0}ms 멈춤 [{Stage}] GC {(gc - _gc).TotalMilliseconds:0}ms");
@@ -457,6 +483,7 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         public void Dispose()
         {
             _t.Stop();
+            _dog?.Dispose();
             _hooks.OperationStarted -= Begin;
             _hooks.OperationCompleted -= End;
         }
