@@ -182,6 +182,7 @@ static class Arena
             Less($"{k} 찾을 수 있는 파일", t.Findable, b.Findable);
             Less($"{k} 똑같이 되살린 파일", t.Same, b.Same);
             Less($"{k} 이름 기록까지 더해 되살린 파일", t.Both, b.Both);
+            Less($"{k} 맞는 것에 검사 통과가 붙은 파일", t.PassedRight, b.PassedRight);
             More($"{k} 맞는데 손상 의심이 붙은 파일", t.SuspectRight, b.SuspectRight);
         }
 
@@ -211,7 +212,7 @@ static class Arena
         CarveResult d;
         double quickSec, deepSec;
         var got = new List<(Candidate C, string Sha)>();
-        GC.Collect(); // 이미지를 만들 때 쓴 메모리를 찾는 데 쓴 것으로 세지 않는다
+        GC.Collect(2, GCCollectionMode.Aggressive, true, true); // 이미지를 만들 때 쓴 메모리를 찾는 데 쓴 것으로 세지 않는다
         long start = Used(), most = start;
         using var meter = new Timer(_ => most = Math.Max(most, Used()), null, 0, 100);
         await using (var job = RecoveryJob.Create(engines, new PathOnly(), new NoDevices(), work, JobPlan.ForImage(s.Image, Situation.Formatted, Enum.GetValues<FileKind>())))

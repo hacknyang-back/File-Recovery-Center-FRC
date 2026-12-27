@@ -1,0 +1,470 @@
+{
+ "Method": "both",
+ "Set": "seed 1, 120개",
+ "Images": 120,
+ "Files": 2164,
+ "Formats": {
+  "bin": {
+   "Findable": 29,
+   "Same": 0,
+   "Cut": 0,
+   "Missed": 29,
+   "Whole": 29,
+   "Both": 27,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "bmp": {
+   "Findable": 51,
+   "Same": 51,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 52,
+   "Both": 52,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "docx": {
+   "Findable": 91,
+   "Same": 91,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 96,
+   "Both": 94,
+   "PassedRight": 94,
+   "SuspectRight": 0
+  },
+  "gif": {
+   "Findable": 174,
+   "Same": 174,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 176,
+   "Both": 174,
+   "PassedRight": 174,
+   "SuspectRight": 0
+  },
+  "jpg": {
+   "Findable": 500,
+   "Same": 500,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 518,
+   "Both": 508,
+   "PassedRight": 508,
+   "SuspectRight": 0
+  },
+  "mp4": {
+   "Findable": 76,
+   "Same": 76,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 79,
+   "Both": 79,
+   "PassedRight": 79,
+   "SuspectRight": 0
+  },
+  "pdf": {
+   "Findable": 201,
+   "Same": 201,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 204,
+   "Both": 203,
+   "PassedRight": 203,
+   "SuspectRight": 0
+  },
+  "png": {
+   "Findable": 207,
+   "Same": 207,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 214,
+   "Both": 211,
+   "PassedRight": 211,
+   "SuspectRight": 0
+  },
+  "pptx": {
+   "Findable": 41,
+   "Same": 41,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 41,
+   "Both": 41,
+   "PassedRight": 41,
+   "SuspectRight": 0
+  },
+  "tif": {
+   "Findable": 37,
+   "Same": 0,
+   "Cut": 37,
+   "Missed": 0,
+   "Whole": 38,
+   "Both": 22,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "txt": {
+   "Findable": 88,
+   "Same": 0,
+   "Cut": 0,
+   "Missed": 88,
+   "Whole": 91,
+   "Both": 54,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "wav": {
+   "Findable": 31,
+   "Same": 31,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 32,
+   "Both": 32,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "xlsx": {
+   "Findable": 49,
+   "Same": 49,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 50,
+   "Both": 50,
+   "PassedRight": 50,
+   "SuspectRight": 0
+  },
+  "zip": {
+   "Findable": 192,
+   "Same": 192,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 205,
+   "Both": 199,
+   "PassedRight": 199,
+   "SuspectRight": 0
+  }
+ },
+ "Scenes": {
+  "exFAT 빠른 포맷": {
+   "Findable": 127,
+   "Same": 108,
+   "Cut": 6,
+   "Missed": 13,
+   "Whole": 127,
+   "Both": 123,
+   "PassedRight": 101,
+   "SuspectRight": 0
+  },
+  "exFAT 지우기": {
+   "Findable": 202,
+   "Same": 175,
+   "Cut": 5,
+   "Missed": 22,
+   "Whole": 202,
+   "Both": 202,
+   "PassedRight": 168,
+   "SuspectRight": 0
+  },
+  "FAT32 빠른 포맷": {
+   "Findable": 162,
+   "Same": 149,
+   "Cut": 5,
+   "Missed": 8,
+   "Whole": 162,
+   "Both": 161,
+   "PassedRight": 143,
+   "SuspectRight": 0
+  },
+  "FAT32 지우기": {
+   "Findable": 219,
+   "Same": 202,
+   "Cut": 2,
+   "Missed": 15,
+   "Whole": 219,
+   "Both": 219,
+   "PassedRight": 190,
+   "SuspectRight": 0
+  },
+  "목록 없음": {
+   "Findable": 860,
+   "Same": 811,
+   "Cut": 16,
+   "Missed": 33,
+   "Whole": 860,
+   "Both": 811,
+   "PassedRight": 768,
+   "SuspectRight": 0
+  },
+  "일부가 덮임": {
+   "Findable": 82,
+   "Same": 70,
+   "Cut": 1,
+   "Missed": 11,
+   "Whole": 82,
+   "Both": 82,
+   "PassedRight": 67,
+   "SuspectRight": 0
+  },
+  "읽기 오류": {
+   "Findable": 71,
+   "Same": 65,
+   "Cut": 2,
+   "Missed": 4,
+   "Whole": 71,
+   "Both": 71,
+   "PassedRight": 62,
+   "SuspectRight": 0
+  },
+  "조각남": {
+   "Findable": 44,
+   "Same": 33,
+   "Cut": 0,
+   "Missed": 11,
+   "Whole": 102,
+   "Both": 77,
+   "PassedRight": 60,
+   "SuspectRight": 0
+  }
+ },
+ "Whats": {
+  "BMP": {
+   "Findable": 51,
+   "Same": 51,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 52,
+   "Both": 52,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "GIF": {
+   "Findable": 114,
+   "Same": 114,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 116,
+   "Both": 114,
+   "PassedRight": 114,
+   "SuspectRight": 0
+  },
+  "MP4": {
+   "Findable": 76,
+   "Same": 76,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 79,
+   "Both": 79,
+   "PassedRight": 79,
+   "SuspectRight": 0
+  },
+  "Office": {
+   "Findable": 95,
+   "Same": 95,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 95,
+   "Both": 95,
+   "PassedRight": 95,
+   "SuspectRight": 0
+  },
+  "PDF": {
+   "Findable": 91,
+   "Same": 91,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 93,
+   "Both": 93,
+   "PassedRight": 93,
+   "SuspectRight": 0
+  },
+  "PNG": {
+   "Findable": 207,
+   "Same": 207,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 214,
+   "Both": 211,
+   "PassedRight": 211,
+   "SuspectRight": 0
+  },
+  "TIFF": {
+   "Findable": 37,
+   "Same": 0,
+   "Cut": 37,
+   "Missed": 0,
+   "Whole": 38,
+   "Both": 22,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "WAV": {
+   "Findable": 31,
+   "Same": 31,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 32,
+   "Both": 32,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "ZIP": {
+   "Findable": 43,
+   "Same": 43,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 44,
+   "Both": 44,
+   "PassedRight": 44,
+   "SuspectRight": 0
+  },
+  "ZIP 안의 ZIP": {
+   "Findable": 69,
+   "Same": 69,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 76,
+   "Both": 73,
+   "PassedRight": 73,
+   "SuspectRight": 0
+  },
+  "고쳐 저장한 PDF": {
+   "Findable": 63,
+   "Same": 63,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 63,
+   "Both": 63,
+   "PassedRight": 63,
+   "SuspectRight": 0
+  },
+  "글": {
+   "Findable": 62,
+   "Same": 0,
+   "Cut": 0,
+   "Missed": 62,
+   "Whole": 65,
+   "Both": 30,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "긴 주석이 든 사진": {
+   "Findable": 34,
+   "Same": 34,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 34,
+   "Both": 34,
+   "PassedRight": 34,
+   "SuspectRight": 0
+  },
+  "두 장 묶음 사진": {
+   "Findable": 68,
+   "Same": 68,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 70,
+   "Both": 69,
+   "PassedRight": 69,
+   "SuspectRight": 0
+  },
+  "미리보기가 든 사진": {
+   "Findable": 134,
+   "Same": 134,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 140,
+   "Both": 137,
+   "PassedRight": 137,
+   "SuspectRight": 0
+  },
+  "보통 사진": {
+   "Findable": 238,
+   "Same": 238,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 245,
+   "Both": 240,
+   "PassedRight": 240,
+   "SuspectRight": 0
+  },
+  "사진이 든 Office": {
+   "Findable": 86,
+   "Same": 86,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 92,
+   "Both": 90,
+   "PassedRight": 90,
+   "SuspectRight": 0
+  },
+  "사진이 든 PDF": {
+   "Findable": 47,
+   "Same": 47,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 48,
+   "Both": 47,
+   "PassedRight": 47,
+   "SuspectRight": 0
+  },
+  "설명이 붙은 ZIP": {
+   "Findable": 43,
+   "Same": 43,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 47,
+   "Both": 45,
+   "PassedRight": 45,
+   "SuspectRight": 0
+  },
+  "아주 작은 파일": {
+   "Findable": 55,
+   "Same": 0,
+   "Cut": 0,
+   "Missed": 55,
+   "Whole": 55,
+   "Both": 51,
+   "PassedRight": 0,
+   "SuspectRight": 0
+  },
+  "움직이는 GIF": {
+   "Findable": 60,
+   "Same": 60,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 60,
+   "Both": 60,
+   "PassedRight": 60,
+   "SuspectRight": 0
+  },
+  "제조사 자료가 든 사진": {
+   "Findable": 26,
+   "Same": 26,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 29,
+   "Both": 28,
+   "PassedRight": 28,
+   "SuspectRight": 0
+  },
+  "크기를 뒤에 적은 ZIP": {
+   "Findable": 37,
+   "Same": 37,
+   "Cut": 0,
+   "Missed": 0,
+   "Whole": 38,
+   "Both": 37,
+   "PassedRight": 37,
+   "SuspectRight": 0
+  }
+ },
+ "Carved": 1760,
+ "Unknown": 2,
+ "InsideOther": 0,
+ "Twice": 0,
+ "TwoEnds": 3,
+ "FalsePass": 2,
+ "SourceChanged": 0,
+ "Unfinished": 0
+}

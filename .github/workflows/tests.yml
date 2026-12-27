@@ -31,6 +31,12 @@ jobs:
           .\tools\get-engines.ps1 -Ffmpeg (Get-ChildItem $env:RUNNER_TEMP\ff\ffmpeg*.zip).FullName
       - name: 시험
         run: dotnet test tests/Frc.Tests -c Release --logger "console;verbosity=normal"
+      # 채점의 짧은 판. 지난번보다 덜 되살리거나, 거짓 통과가 늘거나, 원본이 바뀌거나, 끝까지 못 가면 실패한다.
+      # 결과가 좋아져서 기준을 올릴 때만 floor.json을 새로 쓴다. 나빠졌을 때 맞추려고 고치지 않는다.
+      - name: 채점(짧은 판)
+        run: |
+          dotnet build tools/Frc.Lab -c Release -v quiet
+          tools\Frc.Lab\bin\Release\net10.0-windows\frc-lab.exe bench engines=engines "work=$env:RUNNER_TEMP\bench" jobs=4 seed=1 count=120 way=both floor=tools\Frc.Lab\floor.json
   bench:
     if: ${{ inputs.bench && inputs.bench != 'release' }}
     runs-on: windows-latest
