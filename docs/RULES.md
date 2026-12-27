@@ -9,7 +9,7 @@
 | 1 | 어떤 작업도 원본을 한 바이트도 바꾸지 않는다. | [SourceReader.cs](../src/Frc.Core/Jobs/SourceReader.cs) (읽기 권한만 요청) |
 | 2 | 원본이 있는 디스크에 저장하지 않는다. 어느 디스크인지 모르면 저장하지 않는다. | [WriteGuard.cs](../src/Frc.Core/Safety/WriteGuard.cs) |
 | 3 | 속까지 확인하지 못한 파일에 "검사 통과"를 붙이지 않는다. 읽지 못한 자리나 지금 있는 파일이 쓰는 자리가 들었으면 통과가 아니다(확인 값이 맞은 것은 빼고). | [Checker.cs](../src/Frc.Core/Check/Checker.cs), [JobStore.cs](../src/Frc.Core/Store/JobStore.cs)의 `Weigh` |
-| 4 | 끝까지 가지 못한 일을 끝났다고 하지 않는다. 못 읽은 곳이나 다 따라가지 못한 곳이 있으면 그렇다고 말한다. | [RecoveryJob.cs](../src/Frc.Core/Jobs/RecoveryJob.cs) |
+| 4 | 끝까지 가지 못한 일을 끝났다고 하지 않는다. 못 읽은 곳, 보지 못한 끝부분, 다 따라가지 못한 곳이 있으면 결과 화면과 보고서에 그렇게 적는다. | [RecoveryJob.cs](../src/Frc.Core/Jobs/RecoveryJob.cs) |
 | 5 | 도중에 꺼지거나, 자리가 모자라거나, 장치가 사라져도 반쪽 결과를 완성된 것처럼 보이지 않는다. 다 저장하지 못했으면 작업을 지우라고 권하지 않는다. | [Saver.cs](../src/Frc.Core/Jobs/Saver.cs), [FollowUp.cs](../src/Frc.Core/Carve/FollowUp.cs) |
 | 6 | 망가졌거나 일부러 비싸게 만든 내용을 넣어도, 이미지 크기에 견줘 정한 만큼만 일하고 메모리도 정한 만큼만 쓴다. | [StructureScan.cs](../src/Frc.Core/Carve/StructureScan.cs), [EngineProcess.cs](../src/Frc.Core/Engines/EngineProcess.cs) |
 
