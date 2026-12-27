@@ -111,6 +111,7 @@ public class RealVolumeTests
     [Theory]
     [InlineData(0, 1, "/dev/sda1")]
     [InlineData(1, 1, "/dev/sdb1")]
+    [InlineData(25, 1, "/dev/sdz1")]
     [InlineData(25, 2, "/dev/sdz2")]
     [InlineData(26, 1, "/dev/sdaa1")]
     [InlineData(127, 15, "/dev/sddx15")]
@@ -119,6 +120,25 @@ public class RealVolumeTests
     [InlineData(128, 1, "//./F:")]
     [InlineData(1, 16, "//./F:")]
     public void 엔진에_넘길_이름(int disk, int part, string name) => Assert.Equal(name, SourceReader.CygwinName(@"\\.\F:", disk, part));
+
+    /// <summary>
+    /// 2026-12-27에 실제 USB(exFAT)에서 끝까지 되는 것을 확인한 패치와 같은 이름을 만드는지. 아래 식은 그 패치의 것이고, 제품의 식과 따로 짰다.
+    /// 다른 것은 Cygwin이 모르는 범위(128번 디스크부터, 16번 파티션부터)뿐이다. 거기서 제품은 드라이브 글자로 연다.
+    /// </summary>
+    [Fact]
+    public void 실제_USB에서_확인한_패치와_같은_이름을_만든다()
+    {
+        static string Patch(int disk, int part)
+        {
+            string letters = "";
+            for (int n = disk; n >= 0; n = n / 26 - 1)
+                letters = (char)('a' + n % 26) + letters;
+            return $"/dev/sd{letters}{part}";
+        }
+        for (int disk = 0; disk <= 127; disk++)
+            for (int part = 1; part <= 15; part++)
+                Assert.Equal(Patch(disk, part), SourceReader.CygwinName(@"\\.\F:", disk, part));
+    }
 
     /// <summary>엔진이 장치를 진짜보다 작게 알면, 다 봤다고 하지 않고 빠진 만큼을 말한다.</summary>
     [EngineFact]
