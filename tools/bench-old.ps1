@@ -2,6 +2,7 @@
 # 지난 버전의 Frc.Core를 그대로 두고, 채점에 필요한 것만 얹는다: 이미지 만드는 코드의 "자리 묻기", 엔진 메모리 재기, 도구에 속을 보여 주는 한 줄.
 param([string]$Old = 'v0.1.4', [Parameter(Mandatory)][string]$To)
 $ErrorActionPreference = 'Stop'; $root = Split-Path $PSScriptRoot; $utf8 = New-Object Text.UTF8Encoding $false
+git -C $root rev-parse -q --verify "refs/tags/$Old" | Out-Null; if ($LASTEXITCODE) { git -C $root fetch -q --depth 1 origin "refs/tags/${Old}:refs/tags/$Old" }
 git -C $root worktree add --detach $To $Old | Out-Host
 foreach ($f in 'src/Frc.Core/AssemblyInfo.cs', 'src/Frc.Core/Learn/ImageForge.cs', 'src/Frc.Core/Engines/EngineProcess.cs') { Copy-Item "$root/$f" "$To/$f" -Force }
 Remove-Item "$To/tools/Frc.Lab" -Recurse -Force; New-Item -ItemType Directory "$To/tools/Frc.Lab/Bench" | Out-Null

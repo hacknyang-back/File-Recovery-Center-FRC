@@ -558,7 +558,7 @@ public sealed class ResultPage : Page
         _empty.VerticalAlignment = VerticalAlignment.Center;
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.MaxWidth = 460;
-        bool deep = _job.View.Get("deep") is not null;
+        bool deep = _job.DeepTried;
         _empty.Children.Add(Mascot.View(88).At(b: 10));
         if (total > 0 && (_node is not null || _shown is not null || _search.Text.Length > 0 || _kind.SelectedIndex + _size.SelectedIndex + _date.SelectedIndex > 0 || _groups.IsChecked == true))
         {
@@ -613,7 +613,7 @@ public sealed class ResultPage : Page
             if (_job.CheckingLeft > 0)
                 _status.Children.Add(Ui.Say($"사진과 문서를 검사하는 중, 남은 {Text.Count(_job.CheckingLeft)}개", 13, "Sub").Middle());
             if (_job.HasSource)
-                _status.Children.Add(Ui.Press(_job.View.Get("deep") is null ? "정밀 검색으로 더 찾기" : "정밀 검색 다시 하기", StartDeep, "Link").Id("MoreDeep"));
+                _status.Children.Add(Ui.Press(!_job.DeepTried ? "정밀 검색으로 더 찾기" : "정밀 검색 다시 하기", StartDeep, "Link").Id("MoreDeep"));
             else if (_job.SourceLost)
             {
                 _status.Children.Add(Ui.Say("장치 연결이 끊겨 이미 꺼내 둔 파일만 볼 수 있습니다", 13, "Suspect").Middle());
@@ -661,8 +661,10 @@ public sealed class ResultPage : Page
         {
             var f = Full();
             int n = _seq;
-            Rows.Freshen();
-            var r = await Task.Run(() => (Counts: _job.Queries.Counts(f.DeletedOnly), Now: _job.Queries.CountOf(f)));
+            long? looking = _now?.Id;
+            await _writes; // 고른 것이 다 적힌 다음에 읽어야 옛 선택이 되살아나 보이지 않는다
+            await Rows.Freshen();
+            var r = await Task.Run(() => (Counts: _job.Queries.Counts(f.DeletedOnly), Now: _job.Queries.CountOf(f), Fresh: looking is { } id ? _job.Queries.Find(id) : null));
             if (n != _seq)
                 return;
             Chips(r.Counts);
@@ -679,7 +681,7 @@ public sealed class ResultPage : Page
                 }
             }
 
-            if (_now is { } c && _job.View.Find(c.Id) is { } fresh && (fresh.State != c.State || fresh.Saved != c.Saved || fresh.GroupSize != c.GroupSize))
+            if (_now is { } c && r.Fresh is { } fresh && fresh.Id == c.Id && (fresh.State != c.State || fresh.Saved != c.Saved || fresh.GroupSize != c.GroupSize))
                 Details(_now = fresh);
             Tally();
         }
@@ -714,7 +716,15 @@ public sealed class ResultPage : Page
         Write(a);
         _sum.Text = "고르는 중";
         await _writes;
-        Rows.Freshen();
+        try
+        {
+            await Rows.Freshen();
+        }
+        catch (Exception e) when (e is ObjectDisposedException or Native.SqliteException)
+        {
+            return; // 그사이 작업이 닫혔다
+        }
+
         Tally();
     }
 
@@ -792,7 +802,14 @@ public sealed class ResultPage : Page
         {
             _full = null;
             _check.Content = "선택한 파일 전체 검사";
-            Rows.Freshen();
+            try
+            {
+                await Rows.Freshen();
+            }
+            catch (Exception e) when (e is ObjectDisposedException or Native.SqliteException)
+            {
+            }
+
             Tally();
             if (_now is { } c)
                 Refresh(c.Id);

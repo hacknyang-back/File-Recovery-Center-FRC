@@ -29,6 +29,9 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
     public string Start => C.Start < 0 ? "" : C.Start.ToString("X");
     public string Spoken => $"{Name}, {Label}, {SizeText}{(Selected ? ", 선택함" : "")}{(C.GroupSize > 1 ? ", 관련 후보 있음" : "")}{(C.Saved is not null ? ", 저장함" : "")}";
 
+    /// <summary>사용자가 이 줄의 선택을 바꾼 횟수.</summary>
+    public int Edits { get; private set; }
+
     public bool Selected
     {
         get => C.Selected;
@@ -37,6 +40,7 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
             if (C.Selected == value)
                 return;
             C.Selected = value;
+            Edits++;
             list.Toggle(this, value);
             Changed(nameof(Selected));
             Changed(nameof(Spoken));
@@ -113,15 +117,21 @@ public sealed class ResultList(RecoveryJob job, CancellationToken life) : IList,
     }
 
     /// <summary>줄의 순서는 두고 내용만 새로 읽는다. 검사 결과가 채워질 때 목록이 튀지 않는다.</summary>
-    public void Freshen()
+    /// <remarks>
+    /// 읽기는 화면 밖에서 한다. 전체 선택처럼 큰 쓰기가 도는 동안에는 디스크가 몇 초씩 대답하지 않을 수 있고, 화면 스레드가 직접 읽으면 창이 그만큼 멈춘다.
+    /// (2026-12-26 GitHub의 시험 기계에서 전체 선택 뒤 14.4초 멈춘 기록이 있다.)
+    /// 읽는 사이에 사용자가 선택을 바꾼 줄은 건드리지 않는다. 그 줄은 다음에 고쳐진다.
+    /// </remarks>
+    public async Task Freshen()
     {
-        foreach (var (p, rows) in _pages.ToList())
-        {
-            var map = job.View.Many([.. rows.Select(r => r.C.Id)]).ToDictionary(c => c.Id);
-            foreach (var r in rows)
-                if (map.TryGetValue(r.C.Id, out var c) && Differs(r.C, c))
-                    r.Take(c);
-        }
+        var seen = _pages.Values.SelectMany(x => x).Select(r => (Row: r, r.Edits)).ToList();
+        if (seen.Count == 0)
+            return;
+        long[] ids = [.. seen.Select(x => x.Row.C.Id).Distinct()];
+        var map = await Task.Run(() => ids.Chunk(PageSize).SelectMany(part => job.Queries.Many(part)).ToDictionary(c => c.Id));
+        foreach (var (r, edits) in seen)
+            if (r.Edits == edits && map.TryGetValue(r.C.Id, out var c) && Differs(r.C, c))
+                r.Take(c);
     }
 
     static bool Differs(Candidate a, Candidate b) => a.State != b.State || a.Selected != b.Selected || a.Marks != b.Marks || a.Saved != b.Saved || a.GroupSize != b.GroupSize || a.SameContent != b.SameContent || a.Taken != b.Taken || a.Reason != b.Reason;

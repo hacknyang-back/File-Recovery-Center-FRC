@@ -99,6 +99,42 @@ public class UiTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.False(Directory.Exists(folder));
     });
     /// <summary>
+    /// 2026-12-26에 GitHub에서 한 번 실패한 100만 개 시험의 기록은 "전체 선택 14,409ms"였다. 고른 것을 적는 큰 쓰기가 도는 동안 화면 스레드가 목록 파일을 직접 읽고 있었다.
+    /// 디스크가 3초 동안 대답하지 않게 해 두고 전체 선택을 눌러, 창이 멈추지 않는지 본다.
+    /// </summary>
+    [Fact]
+    public Task 목록_파일을_읽는_디스크가_대답하지_않아도_전체_선택에서_창이_멈추지_않는다() => Ui0.Run(async () =>
+    {
+        using var t = new Temp();
+        string img = t["x.img"];
+        File.WriteAllBytes(img, new byte[1 << 20]);
+        var s = Ui0.Open(t);
+        var job = await Task.Run(() => RecoveryJob.Create(Lab.Engines, s.Host.Locator, s.Host.Devices, t["w"], JobPlan.ForImage(img, Situation.Deleted, Enum.GetValues<FileKind>())));
+        job.Store.Add(Enumerable.Range(0, 3000).Select(i => (new Candidate { Engine = Engine.Tsk, Name = $"사진_{i:0000}.xyz", Kind = FileKind.Photo, NameState = NameState.Guessed, Deleted = true, Size = i + 1, State = CheckState.CannotCheck, Start = -1 }, (IReadOnlyList<Extent>)[])));
+        job.Store.Set("quick", "x");
+        s.Host.Attach(job);
+        var page = new ResultPage(s);
+        s.Go(page);
+        await Ui0.Until(() => page.Rows.Count == 3000 && Ui0.All<ListBoxItem>(page.TilesBox).Any() | Ui0.All<ListViewItem>(page.Table).Any(), "목록");
+        await Ui0.Idle();
+        using var watch = new Watch { Stage = "전체 선택" };
+        var stalls = new[] { job.View, job.Queries }.Select(v => Task.Factory.StartNew(() => v.Stall(() => Thread.Sleep(3000)), TaskCreationOptions.LongRunning)).ToArray();
+        await Task.Delay(100);
+        await Ui0.Click(s, "SelectAll");
+        await Task.WhenAll(stalls);
+        await Ui0.Until(() => Ui0.Words(s).Contains("3,000개 선택") && page.Rows[0].Selected, "전체 선택");
+        double worst = watch.Worst();
+        Assert.True(worst < 1000, $"{worst:0}ms\n{watch.Log}");
+        // 읽는 사이에 사용자가 바꾼 줄은 옛 값으로 되돌아가지 않는다
+        var late = Task.Factory.StartNew(() => job.Queries.Stall(() => Thread.Sleep(600)), TaskCreationOptions.LongRunning);
+        await Task.Delay(100);
+        var fresh = page.Rows.Freshen();
+        page.Rows[0].Selected = false;
+        await late;
+        await fresh;
+        Assert.False(page.Rows[0].Selected);
+    });
+    /// <summary>
     /// 엔진의 답이 늦게, 그것도 들쭉날쭉하게 올 때. 사람은 그사이에 다른 화면으로 가고, 거르고, 다시 연다.
     /// 어느 때에 무엇이 끝나든 잡지 못한 오류가 없고, 끝난 뒤의 답은 빠를 때와 같아야 한다.
     /// </summary>

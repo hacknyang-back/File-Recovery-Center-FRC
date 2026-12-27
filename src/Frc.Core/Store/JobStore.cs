@@ -184,6 +184,13 @@ public sealed class JobStore : IDisposable
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine NOT IN (2,4)" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
     }
 
+    /// <summary>시험에서 디스크가 한동안 대답하지 않는 것을 흉내 낸다. 이 연결로 읽으려는 쪽은 일이 끝날 때까지 기다린다.</summary>
+    internal void Stall(Action during)
+    {
+        using (_db.Hold())
+            during();
+    }
+
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
     // ── 관련 후보 연결. 합치지 않고 이어 두기만 한다 ──
     public void LinkByStart() => _db.Transaction(() =>

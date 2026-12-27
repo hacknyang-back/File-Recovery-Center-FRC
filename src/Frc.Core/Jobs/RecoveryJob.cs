@@ -74,6 +74,9 @@ public sealed class RecoveryJob : IAsyncDisposable
 
     public bool Readable(Candidate c) => c.Stage is not null || SourceBlocked is null;
     /// <summary>빠른 검색을 끝까지 했는지. 멈췄거나 실패했으면 다시 할 수 있다.</summary>
+    /// <summary>이 작업에서 정밀 검색을 한 번이라도 끝냈거나 멈췄는지. 화면이 1초마다 물으므로 목록 파일을 읽지 않고 답한다.</summary>
+    public bool DeepTried { get; private set; }
+
     public bool QuickDone => View.Get("quick_done") == "1";
     /// <summary>저장하는 중인지. 이때 작업을 닫으려면 먼저 물어야 한다.</summary>
     public bool Saving => !_saving.IsCompleted;
@@ -117,6 +120,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             try
             {
                 Queries = Store.OpenView();
+                DeepTried = View.Get("deep") is not null;
             }
             catch
             {
@@ -330,6 +334,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             r = await FollowAsync(r, kinds, ct).ConfigureAwait(false);
         Deep = r;
         Store.Set("deep", r.Message);
+        DeepTried = true;
         Store.Set("deep_end", r.End.ToString());
         SetStatus(SourceLost ? JobStatus.Unplugged : r.End == CarveEnd.EngineFailed && _source!.IsDevice ? JobStatus.DeviceStopped : JobStatus.Kept);
         return r;
