@@ -73,3 +73,36 @@ jobs:
           $code = $LASTEXITCODE
           if (Test-Path $out) { Write-Host "RESULT-BEGIN"; Get-Content $out -Encoding utf8 | Write-Host; Write-Host "RESULT-END" }
           exit $code
+  # 배포할 파일을 만들고, 진짜로 설치하고 올리고 지워 본다. 릴리스에는 여기서 나온 파일을 그대로 올린다.
+  release:
+    if: ${{ inputs.bench == 'release' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: 엔진 받기
+        shell: powershell
+        run: |
+          gh release download v0.1.2 -R ${{ github.repository }} -p "ffmpeg*" -D $env:RUNNER_TEMP\ff
+          .\tools\get-engines.ps1 -Ffmpeg (Get-ChildItem $env:RUNNER_TEMP\ff\ffmpeg*.zip).FullName
+      - name: 설치 파일 만들기
+        shell: powershell
+        run: .\tools\build.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup
+          path: |
+            dist/Bokgunyang-Setup-*.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: 설치해 보기
+        shell: pwsh
+        run: .\tools\verify-setup.ps1

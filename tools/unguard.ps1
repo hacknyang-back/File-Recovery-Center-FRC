@@ -1,4 +1,4 @@
-# 안전장치를 하나씩 빼 보고, 시험이 정말 알아채는지 본다. 시험이 그대로 통과하면 그 안전장치를 지키는 시험이 없다는 뜻이다.
+﻿# 안전장치를 하나씩 빼 보고, 시험이 정말 알아채는지 본다. 시험이 그대로 통과하면 그 안전장치를 지키는 시험이 없다는 뜻이다.
 # GitHub의 일회용 Windows에서만 돈다. 코드를 바꿨다가 되돌리고, 시험은 진짜 장치 정보를 조회하기 때문이다.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { Write-Host 'GitHub의 일회용 Windows에서만 돕니다.'; exit 2 }
