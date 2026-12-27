@@ -78,6 +78,13 @@ Write-Host "  $newV 의 읽기 도구에 끼워 넣기"
 Must ((Test-Plant "$dir\frc-reader.exe") -eq 0) '환경 변수로 남의 DLL이 실리지 않음'
 $flag = Select-String -Path "$tmp\load.txt" -Pattern 'Dependent Load Flag|DependentLoadFlag'; Must ("$flag" -match '0*800\b') "읽기 도구는 Windows DLL을 System32에서만 찾음 ($("$flag".Trim() -replace '.*?:\d+:\s*', ''))"
 
+Write-Host '== 읽기 도구로 가상 디스크 읽기'
+Set-Content "$tmp\dp.txt" -Encoding ascii "create vdisk file=`"$tmp\r.vhd`" maximum=64 type=fixed`r`nselect vdisk file=`"$tmp\r.vhd`"`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=exfat quick`r`nassign letter=R"
+diskpart /s "$tmp\dp.txt" | Out-Null; Must ($LASTEXITCODE -eq 0) '가상 디스크를 붙임'
+Copy-Item "$tmp\photo\*.jpg" 'R:\'; Start-Sleep 3
+& "$tmp\job-new\out\Job.exe" reader "$dir\frc-reader.exe" | Out-Host; Must ($LASTEXITCODE -eq 0) '네이티브 읽기 도구가 드라이브와 디스크 전체를 끝까지 똑같이 보냄'
+Set-Content "$tmp\dp.txt" -Encoding ascii "select vdisk file=`"$tmp\r.vhd`"`r`ndetach vdisk"; diskpart /s "$tmp\dp.txt" | Out-Null
+
 Write-Host '== 설치되는 파일 견주기'
 $gone = @($before | Where-Object { $_ -notin $after }); $more = @($after | Where-Object { $_ -notin $before })
 Write-Host "  $oldV $($before.Count)개, $newV $($after.Count)개"; $gone | ForEach-Object { "  빠짐 $_" } | Out-Host; $more | ForEach-Object { "  더함 $_" } | Out-Host

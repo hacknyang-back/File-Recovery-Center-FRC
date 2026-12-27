@@ -94,6 +94,7 @@ public class DeviceLostTests
         Assert.Equal(CarveEnd.EngineFailed, r.End);
         Assert.Contains("연결이 끊", r.Message);
         Assert.False(j.HasSource);
+        Assert.Equal(JobStatus.Unplugged, JobShelf.List([t.Path]).Single().Status); // 작업 목록에도 "장치가 멈춤"이 아니라 뽑힌 것으로 남는다
         usb.Gone = false;
         r = await j.DeepAsync([FileKind.Photo]);
         Assert.Equal(CarveEnd.Completed, r.End);

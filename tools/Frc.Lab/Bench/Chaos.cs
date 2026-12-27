@@ -232,9 +232,10 @@ static class Chaos
 
             if (c.Shown != Shown.Passed)
                 continue;
+            // PDF 뒤의 남는 자리에 마침 줄바꿈과 같은 바이트가 있으면 그것까지가 파일인지 알 수 없는 것도 여기에 든다.
             // 이미지에서 이미 덮인 파일을 그 자리 그대로 꺼냈는데 형식에 확인 값이 없어 검사가 알 수 없었던 것. 얼마나 되는지는 채점(bench)이 거짓 통과로 센다.
             // 여기서는 장애 때문에 생긴 거짓만 규칙이 깨진 것으로 본다. 센 수는 끝에 적는다.
-            if (sha is not null && !truth.Contains(sha) && s.Files.Any(f => !f.Whole && f.Start == c.Start && f.Size == c.Size) && sha == AsIs(s.Image, c.Start, c.Size))
+            if (sha is not null && !truth.Contains(sha) && s.Files.Any(f => f.Start == c.Start && (!f.Whole && f.Size == c.Size || f.Ext == "pdf" && c.Size - f.Size is 1 or 2)) && sha == AsIs(s.Image, c.Start, c.Size))
                 Interlocked.Increment(ref Blind);
             else if (sha is not null && !truth.Contains(sha))
                 broken.Add($"규칙 3: 정답과 다른 내용에 검사 통과가 붙었습니다. {c.Engine} {c.Name} {c.Size} 자리 {c.Start}");
@@ -278,6 +279,10 @@ static class Chaos
 
         yield return ("섹터마다 끝나지 않는 JPEG", Every(512, [0xFF, 0xD8, 0xFF, 0xDA, 0, 2, 1, 2, 3]));
         yield return ("섹터마다 길이 2짜리 조각이 이어지는 JPEG", Every(512, [0xFF, 0xD8, .. Enumerable.Repeat(new byte[] { 0xFF, 0xFE, 0, 2 }, 127).SelectMany(x => x)]));
+        // 섹터의 마지막 조각이 다음 섹터의 머리 두 바이트를 건너뛴다. 그래서 어느 머리에서 시작해도 이미지 끝까지 간다.
+        byte[] chain = Every(512, [0xFF, 0xD8, .. Enumerable.Repeat(new byte[] { 0xFF, 0xFE, 0, 2 }, 126).SelectMany(x => x), 0xFF, 0xFE, 0, 4, 0, 0]);
+        "%%EOF"u8.CopyTo(chain.AsSpan(size - 8));
+        yield return ("다음 머리를 건너뛰며 끝까지 이어지는 JPEG", chain);
         yield return ("FF로만 찬 JPEG", [0xFF, 0xD8, .. Enumerable.Repeat((byte)0xFF, size - 2)]);
         yield return ("섹터마다 시작하는 GIF의 한 바이트짜리 덩어리", Every(512, [.. "GIF89a"u8, 1, 0, 1, 0, 0, 0, 0, 0x21, 0xFE, .. Enumerable.Repeat(new byte[] { 1, 1 }, 248).SelectMany(x => x)]));
         byte[] png = [0x89, .. "PNG\r\n"u8, 0x1A, 0x0A, 0, 0, 0, 0, .. "IHDR"u8, 0, 0, 0, 0];

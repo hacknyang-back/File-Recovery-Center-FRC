@@ -345,6 +345,9 @@ sealed class Making(Random r, IReadOnlyList<byte[]> clips)
         }
     }
 
+    /// <summary>메모리에 한꺼번에 올리지 않는 크기의 ZIP.</summary>
+    public Made Large(int size) => new("zip", "큰 ZIP", Zip([("영상.bin", Noise(size), true), ("글.txt", Words(3000), false)]), []);
+
     Made Office()
     {
         const string head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";

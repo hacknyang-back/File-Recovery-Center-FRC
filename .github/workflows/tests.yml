@@ -57,9 +57,12 @@ jobs:
             $bad = 0
             dotnet build tests/Frc.Tests -c Release -v quiet
             foreach ($n in 1..[int]$Matches[1]) {
+              # 셋에 한 번은 CPU를 모두 쓰는 프로그램 여덟 개를 함께 돌린다
+              $busy = if ($n % 3 -eq 0) { 1..8 | ForEach-Object { Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'while ($true) {}' -PassThru -WindowStyle Hidden } }
               $also = if ($n % 2) { '' } else { '|FullyQualifiedName~FollowTests|FullyQualifiedName~CheckTests' }
               dotnet test tests/Frc.Tests -c Release --no-build --filter "FullyQualifiedName~100만_개여도$also" --logger 'console;verbosity=detailed' | Select-String '멈춤|멈춘|한 가지 일|\[FAIL\]|Failed:' | ForEach-Object { "$n $_" }
               if ($LASTEXITCODE) { $bad++ }
+              $busy | Where-Object { $_ } | Stop-Process -Force
             }
             "실패 $bad"
             exit $bad
@@ -68,6 +71,13 @@ jobs:
           $out = "$env:RUNNER_TEMP\result.json"
           $rest = @($env:BENCH -split ' ' | Where-Object { $_ })
           $what = 'bench'
+          if ($rest[0] -eq 'old') {
+            $lab = tools\bench-old.ps1 -To "$env:RUNNER_TEMP\old" | Select-Object -Last 1
+            & $lab engines=engines "work=$env:RUNNER_TEMP\bench" jobs=4 "out=$out" @($rest | Select-Object -Skip 1)
+            $code = $LASTEXITCODE
+            Write-Host "RESULT-BEGIN"; Get-Content $out -Encoding utf8 | Write-Host; Write-Host "RESULT-END"
+            exit $code
+          }
           if ($rest[0] -in 'chaos', 'ntfs') { $what = $rest[0]; $rest = @($rest | Select-Object -Skip 1) }
           tools\Frc.Lab\bin\Release\net10.0-windows\frc-lab.exe $what engines=engines "work=$env:RUNNER_TEMP\bench" jobs=4 "out=$out" @rest
           $code = $LASTEXITCODE

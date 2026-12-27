@@ -7,6 +7,38 @@ using HackNyang.Frc.Learn;
 using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
+if (args[0] == "reader") // 관리자 권한 읽기 도구를 진짜로 띄워, 붙여 둔 가상 디스크를 관으로 끝까지 받아 본다
+{
+    var d = new DeviceCatalog().List().First(x => x.Volumes.Any(v => v.Letter == @"R:\"));
+    var vol = d.Volumes.First(v => v.Letter == @"R:\");
+    foreach (bool whole in new[] { false, true })
+    {
+        long length = whole ? d.Size : JobPlan.ForDevice(d, vol, Situation.Deleted, Method.Preserve, [FileKind.Photo]).SourceLength;
+        async Task<(long, string)> All(IBlockWalk w)
+        {
+            using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var b = new byte[1 << 20];
+            var bad = new List<Extent>();
+            long n = 0;
+            for (int k; n < length && (k = await Task.Run(() => w.Next(b, bad))) > 0; n += k)
+                h.AppendData(b, 0, k);
+            return bad.Count == 0 ? (n, Convert.ToHexStringLower(h.GetHashAndReset())) : (-1, "읽기 오류");
+        }
+
+        (long, string) piped, direct;
+        using (var w = await ElevatedReader.StartAsync(args[1], d, whole ? null : vol, length, default))
+            piped = await All(w);
+        using (var s = whole ? SourceReader.OpenDisk(d.Number, length, d.SectorSize) : SourceReader.OpenVolume('R', length, d.SectorSize))
+            direct = await All(new BlockWalk(s));
+        bool same = piped == direct && piped.Item1 == length;
+        Console.WriteLine($"{(same ? "맞음" : "틀림")}  읽기 도구가 {(whole ? "디스크 전체" : "드라이브")} {length}바이트를 똑같이 보냄 ({piped.Item1}, {piped.Item2[..12]})");
+        if (!same)
+            Environment.ExitCode = 1;
+    }
+
+    return Environment.ExitCode;
+}
+
 string what = args[0], work = args[2], image = args[3], list = args[4];
 using var engines = new EngineCatalog(args[1]);
 var kinds = Enum.GetValues<FileKind>();

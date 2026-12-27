@@ -13,8 +13,8 @@ $guards = @(
     @{ Name = '묶음의 뒤 사진이 없으면 통과 안 함'; File = 'src/Frc.Core/Check/JpegCheck.cs'; Old = 'if (s.Mpf.Any(m => m.At >= end && m.At + m.Size > d.Length))'; New = 'if (false)'; Test = '뒤에_이어져야_할_사진이' }
     @{ Name = '미리보기와 설명이 깨졌으면 통과 안 함'; File = 'src/Frc.Core/Check/JpegCheck.cs'; Old = 'if (s.Doubt is { } why)'; New = 'if (s.Doubt is { } why && why == "")'; Test = '큰_사진이_멀쩡해도' }
     @{ Name = '못 읽은 자리가 든 파일은 의심'; File = 'src/Frc.Core/Store/JobStore.cs'; Old = 'WHERE state NOT IN (5,6) AND marks&1024"'; New = 'WHERE 1=0 AND state NOT IN (5,6) AND marks&1024"'; Test = 'DeviceLostTests|ReviewTests|JobTests|AuditTests|SearchTests|장애를_겹쳐도' }
-    @{ Name = '구조 따라가기의 일의 한도'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = '(_left -= n) >= 0 ? true : throw new TooMuch()'; New = 'true'; Test = '일부러_비싸게' }
-    @{ Name = '검색 도중 장치가 사라진 것 알리기'; File = 'src/Frc.Core/Jobs/RecoveryJob.cs'; Old = 'SetStatus(SourceLost ? JobStatus.Unplugged :'; New = 'SetStatus('; Test = 'DeviceLostTests|장애를_겹쳐도' }
+    @{ Name = '구조 따라가기의 일의 한도'; File = 'src/Frc.Core/Carve/StructureScan.cs'; Old = '(_left -= n) >= 0 ? true : throw new TooMuch()'; New = 'true'; Test = '머리마다_끝까지' }
+    @{ Name = '검색 도중 장치가 사라진 것 알리기'; File = 'src/Frc.Core/Jobs/RecoveryJob.cs'; Old = 'SetStatus(SourceLost ? JobStatus.Unplugged :'; New = 'SetStatus('; Test = 'DeviceLostTests' }
 )
 $missed = @(); $n = 0
 foreach ($g in $guards) {
@@ -32,5 +32,5 @@ foreach ($g in $guards) {
     }
     finally { [IO.File]::WriteAllText($f, $before, $utf8) }
 }
-Write-Host "안전장치 $n개 가운데 $($missed.Count)개를 시험이 알아채지 못했습니다."
+Write-Host "안전장치 $($n)개 가운데 $($missed.Count)개를 시험이 알아채지 못했습니다."
 exit [int]($missed.Count -gt 0)

@@ -68,6 +68,17 @@ public class FollowTests
     }
 
     [Fact]
+    public void 머리마다_끝까지_따라가게_만든_이미지는_한도에서_멈추고_그렇다고_말한다()
+    {
+        // 어느 머리에서 시작해도 이미지 끝까지 조각이 이어진다. 한도가 없으면 일의 양이 크기의 제곱으로 는다.
+        var (_, d) = Chaos.Costly(6 << 20).Single(x => x.Name.StartsWith("다음 머리를 건너뛰며"));
+        var (took, _, r) = Chaos.Scan(d);
+        Assert.True(r.Limited);
+        Assert.True(took < TimeSpan.FromSeconds(30), took.ToString());
+        Assert.Contains("%%EOF", Encoding.ASCII.GetString(d[^16..])); // 한도에 걸린 뒤에도 이미지의 끝까지는 간다
+    }
+
+    [Fact]
     public void 못_읽은_곳은_적어_두고_나머지는_찾는다()
     {
         byte[] a = Samples.Jpeg(1), b = Samples.Png(2);
@@ -397,7 +408,12 @@ public class FollowTests
             int[] on = r.Next(5) == 0 ? [target, r.Next(0, 6)] : [target]; // 여러 디스크에 걸친 볼륨
             var kind = r.Next(8) == 0 ? PlaceKind.Unknown : PlaceKind.Physical;
             int[] now = on;
-            var guard = new WriteGuard(new FakeLocator(p => new Place(kind, kind == PlaceKind.Unknown ? [] : now, p, "NTFS")), devices, SourceRef.Device(source, null));
+            var asked = new List<string>();
+            var guard = new WriteGuard(new FakeLocator(p =>
+            {
+                asked.Add(p);
+                return new Place(kind, kind == PlaceKind.Unknown ? [] : now, p, "NTFS");
+            }), devices, SourceRef.Device(source, null));
             bool sure = kind == PlaceKind.Physical && on.All(n => n != source.Number && devices.Disks.Any(d => d.Number == n && d.Identified));
             var v = guard.Check(@"D:\out");
             if (kind == PlaceKind.Unknown || on.Contains(source.Number) || on.Any(n => !devices.Disks.Any(d => d.Number == n && d.Identified)))
@@ -420,6 +436,7 @@ public class FollowTests
             root.Create("하나.bin").Dispose();
             now = [source.Number]; // 저장하는 사이에 그 폴더가 원본 디스크가 되었다
             Assert.Throws<GuardException>(() => root.Create("둘.bin"));
+            Assert.DoesNotContain(asked, p => p.Contains("둘.bin")); // 만들었다가 지운 것도 아니다. 연 적이 없어야 한다
             Assert.Equal(["하나.bin"], Directory.GetFiles(t["out"]).Select(Path.GetFileName)!);
         }
 

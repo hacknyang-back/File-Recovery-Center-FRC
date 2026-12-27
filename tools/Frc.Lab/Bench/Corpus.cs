@@ -35,11 +35,11 @@ static class Corpus
         string image = Path.Combine(folder, "disk.img");
         Directory.CreateDirectory(folder);
         File.Delete(image);
-        var puts = kind == "목록 없음" ? Raw(r, make, image) : Fs(r, make, image, kind);
+        var puts = kind == "큰 디스크" ? Big(r, make, image) : kind == "목록 없음" ? Raw(r, make, image) : Fs(r, make, image, kind);
         var bad = new List<Extent>();
         if (kind == "읽기 오류")
             bad = Break(r, image, puts);
-        return new Scene(image, kind, Truths(image, puts.Select(p => (p.Name, p.M, p.Runs, p.Live))), bad, kind != "목록 없음");
+        return new Scene(image, kind, Truths(image, puts.Select(p => (p.Name, p.M, p.Runs, p.Live))), bad, kind is not ("목록 없음" or "큰 디스크"));
     }
 
     /// <summary>다 만든 이미지에서 파일마다 제자리를 다시 읽어 정답을 적는다.</summary>
@@ -193,6 +193,34 @@ static class Corpus
         }
 
         File.WriteAllBytes(image, b);
+        return puts;
+    }
+
+    /// <summary>시간과 메모리를 재는 큰 이미지 하나(FRC_BIG_GB, 기본 4GB). 파일 사이에는 옛 내용과 빈 자리가 섞여 있고, 메모리보다 큰 ZIP도 몇 개 든다.</summary>
+    static List<Put> Big(Random r, Making make, string image)
+    {
+        long size = long.Parse(Environment.GetEnvironmentVariable("FRC_BIG_GB") ?? "4") << 30;
+        var puts = new List<Put>();
+        var noise = new byte[8 << 20];
+        r.NextBytes(noise);
+        using var s = new FileStream(image, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+        s.Write(noise, 0, 1 << 20);
+        for (int i = 0; ; i++)
+        {
+            var m = i % 400 == 399 ? make.Large(r.Next(40, 200) << 20) : make.Any();
+            if (s.Position + m.Data.Length + (3 << 20) > size)
+                break;
+            long at = s.Position;
+            s.Write(m.Data);
+            puts.Add(new Put($"{i}.{m.Ext}", m, m.Data.Length == 0 ? [] : [new Extent(at, m.Data.Length)], false));
+            long gap = (512 - s.Position % 512) % 512 + r.Next(0, 4) * r.Next(0, 1024) * 512L; // 파일 사이의 빈틈. 평균 0.4MB
+            if (r.Next(2) == 0)
+                s.Write(noise, 0, (int)gap);
+            else
+                s.Write(new byte[gap]);
+        }
+
+        s.Write(new byte[size - s.Position]);
         return puts;
     }
 
