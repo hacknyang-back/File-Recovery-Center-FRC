@@ -179,8 +179,61 @@ static class Usb
         return (top, made);
     }
 
+    const int Piece = 1 << 20;
+    static readonly Dictionary<long, string> Map = [];
+    static readonly Dictionary<long, byte[]> Kept = [];
+    static bool Near(long at) => at < 160L << 20 || at >= (3L << 30) - (32L << 20) && at < (3L << 30) + (64L << 20);
+
+    /// <summary>1MB 조각을 앞서 본 것과 견주고, 바뀐 자리를 16바이트 줄로 적는다.</summary>
+    static void Look(long at, ReadOnlySpan<byte> b, List<string> say)
+    {
+        string sha = Convert.ToHexStringLower(SHA256.HashData(b));
+        if (Map.TryGetValue(at, out string? old) && old != sha)
+        {
+            say.Add($"바뀐 조각 {at} (1MB)");
+            int lines = 0;
+            if (Kept.TryGetValue(at, out byte[]? was) && was.Length == b.Length)
+                for (int i = 0; i < b.Length && lines < 40; i += 16)
+                    if (!b.Slice(i, 16).SequenceEqual(was.AsSpan(i, 16)))
+                    {
+                        lines++;
+                        say.Add($"  {at + i}: {Convert.ToHexString(was, i, 16)} -> {Convert.ToHexString(b.Slice(i, 16))}");
+                    }
+            string dump = Path.Combine(Work, $"changed-{DateTime.Now:HHmmss}-{at}");
+            File.WriteAllBytes(dump + "-after.bin", b.ToArray());
+            if (was is not null)
+                File.WriteAllBytes(dump + "-before.bin", was);
+        }
+
+        Map[at] = sha;
+        if (Near(at))
+            Kept[at] = b.ToArray();
+    }
+
+    /// <summary>관리 정보가 있는 곳만 빨리 본다. 처음 부르면 외워 두고, 다음부터 바뀐 것을 돌려준다.</summary>
+    public static List<string> Peek()
+    {
+        var (d, v) = Require();
+        using var r = SourceReader.OpenVolume(v.Letter![0], v.Size, d.SectorSize);
+        var say = new List<string>();
+        byte[] b = new byte[Piece];
+        for (long at = 0; at < v.Size; at += Piece)
+            if (Near(at) && r.Read(at, b) is > 0 and var n)
+                Look(at, b.AsSpan(0, n), say);
+        return say;
+    }
+
+    public static void Forget()
+    {
+        Map.Clear();
+        Kept.Clear();
+    }
+
+    public static List<string> Changed { get; } = [];
+
     public static string HashVolume()
     {
+        Changed.Clear();
         var (d, v) = Require();
         using var r = SourceReader.OpenVolume(v.Letter![0], v.Size, d.SectorSize);
         using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -189,6 +242,8 @@ static class Usb
         for (int n; (n = r.Read(at, b)) > 0; at += n)
         {
             h.AppendData(b, 0, n);
+            for (int i = 0; i < n; i += Piece)
+                Look(at + i, b.AsSpan(i, Math.Min(Piece, n - i)), Changed);
             if (at / (1L << 30) != (at + n) / (1L << 30))
                 Rest(0.2);
         }
@@ -291,7 +346,7 @@ public class RealUsbTests(ITestOutputHelper output)
         }
 
         Assert.Equal(Method.Direct, s.Host.Method);
-        Assert.Contains(s.Host.Settings.WorkRoot!, Ui0.Words(s)); // 다른 드라이브를 작업 폴더로 고르지 않았다
+        await Ui0.Until(() => Ui0.Words(s).Contains(s.Host.Settings.WorkRoot!), "작업 폴더 확인", 60); // 쉬던 외장하드가 있으면 몇 초 걸린다. 다른 드라이브를 작업 폴더로 고르지 않았다
         await Ui0.Click(s, "Start");
         await Ui0.Until(() => s.Current is SearchPage || s.DialogOpen, "검색 시작");
         if (s.Current is not SearchPage)
@@ -325,6 +380,7 @@ public class RealUsbTests(ITestOutputHelper output)
         {
             if (job.Phase == JobPhase.Idle)
                 await Task.Run(() => Usb.Rest());
+            await Peek("빠른 검색 뒤, 정밀 검색 앞");
             if (job.Phase == JobPhase.Idle && job.View.Get("deep") is null)
                 s.RunDeep();
             await Ui0.Until(() => job.Phase == JobPhase.Deep, "정밀 검색 시작", 30);
@@ -419,17 +475,43 @@ public class RealUsbTests(ITestOutputHelper output)
         }
         else
             Say("다시 빠른 포맷: " + await Task.Run(() => Usb.Format(fs)));
+        // 포맷하면 Windows가 1~3초 뒤에 System Volume Information을 스스로 쓴다(2026-12-27 확인). 그 전에 재면 복구냥이 바꾼 것처럼 보이므로 1분 동안 조용할 때까지 기다린다.
+        Usb.Forget();
+        await Task.Delay(20_000);
+        await Task.Run(Usb.Peek);
+        for (int quiet = 0, n = 0; quiet < 2; n++)
+        {
+            await Task.Delay(30_000);
+            quiet = (await Task.Run(Usb.Peek)).Count == 0 ? quiet + 1 : 0;
+            if (n > 20)
+                throw new InvalidOperationException("Windows가 10분 넘게 USB에 쓰고 있어 잴 수 없습니다.");
+        }
+
+        Usb.Forget();
         string before = await Task.Run(Usb.HashVolume);
         Say("찾기 전 해시: " + before);
+        await Peek("해시를 잰 바로 뒤");
         var s = Open(dir);
         var job = await Search(s, Path.Combine(dir, "shots"), scenario == "format" ? "Formatted" : "Deleted", scenario == "format");
+        await Peek("검색 뒤");
         var (same, _) = await Compare(s, job, want, dir, round);
         await s.ReleaseJob();
+        await Peek("저장 뒤");
         await Task.Run(() => Usb.Rest());
         string after = await Task.Run(Usb.HashVolume);
+        foreach (string l in Usb.Changed)
+            Say("  " + l);
         Say("찾은 뒤 해시: " + after + (before == after ? " 그대로" : " 바뀜!"));
         Assert.Equal(before, after);
         Assert.Equal(want.Count, same);
+    }
+
+    async Task Peek(string when)
+    {
+        var l = await Task.Run(Usb.Peek);
+        Say($"관리 정보 [{when}] {DateTime.Now:HH:mm:ss}: {(l.Count == 0 ? "그대로" : "바뀜!")}");
+        foreach (string x in l)
+            Say("  " + x);
     }
 
     [UsbFact("delete")]
