@@ -234,6 +234,9 @@ public sealed class JobStore : IDisposable
         _db.Run("UPDATE candidate SET grp=0 WHERE grp<>0");
         _db.Run("UPDATE candidate SET grp=(SELECT MIN(c.id) FROM candidate c WHERE c.start=candidate.start) WHERE start>=0 AND id IN (SELECT a FROM relation WHERE kind<3 UNION SELECT b FROM relation WHERE kind<3)");
     });
+    internal List<Candidate> PngStarts() =>
+        _db.Query(Columns + " WHERE deleted=1 AND engine=1 AND ext='.png' AND start>=0 AND size BETWEEN 513 AND 1048576 AND (marks&1031)=0 ORDER BY id LIMIT 128", Read);
+
     public List<Candidate> WithSameName(Candidate c) => c.NameState == NameState.None ? [] :
         _db.Query(Columns + " WHERE name=? COLLATE NOCASE AND id<>? AND name_state<>2 ORDER BY id LIMIT 8", Read, c.Name, c.Id);
     public List<Candidate> SameBytes(Candidate c) => c.Sha256 is not { Length: 64 } ? [] :

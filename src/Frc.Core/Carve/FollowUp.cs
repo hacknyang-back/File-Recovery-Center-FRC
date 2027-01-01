@@ -141,6 +141,17 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 }
             }
 
+            if (!src.IsDevice && formats.Contains("png"))
+            {
+                long budget = Math.Min(_left, 64L << 20);
+                foreach (var c in ws.Store.PngStarts())
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (budget < c.Size + 65536 || budget < 0) { limited = true; break; }
+                    if (Free() is long free && free - c.Size < Reserve) return End(CarveEnd.OutOfSpace);
+                    if (TrySplitPng(c, live, unread, scan.Unread, ref budget, cancel)) added++;
+                }
+            }
             progress?.Invoke(1, added);
             return End(CarveEnd.Completed);
         }
@@ -277,7 +288,46 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
     }
 
     /// <summary>작업 폴더에 꺼내 두고 목록에 올린다. 다 쓰기 전에는 목록에 올리지 않는다.</summary>
-    Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, bool onLive, CancellationToken cancel)
+    // Only a single forward gap, on an image. A matching end marker locates a
+    // possible tail. Require exactly one split that verifies every CRC and row.
+    bool TrySplitPng(Candidate c, List<Extent> live, IReadOnlyList<Extent> bad, IReadOnlyList<Extent> holes,
+        ref long budget, CancellationToken ct)
+    {
+        int size = (int)c.Size;
+        if (c.Start % 512 != 0 || src.Length - c.Start < size + 512) return false;
+        int n = (int)Math.Min(size + 65536, src.Length - c.Start);
+        var raw = new byte[n];
+        budget -= n;
+        if (!Fill(c.Start, raw) || !raw.AsSpan().StartsWith(PngCheck.Magic)) return false;
+        ReadOnlySpan<byte> end = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+        if (raw.AsSpan(size - 12, 12).SequenceEqual(end)) return false;
+        bool Unsafe(long a, long b) => Touches(bad, a, b) || Touches(holes, a, b) || Covers(live, a, b);
+        (byte[] Data, CheckResult Check, Extent[] Segments)? winner = null;
+        var buffer = new byte[size];
+        for (int gap = 512; gap + size <= n; gap += 512)
+        {
+            if (!raw.AsSpan(size + gap - 12, 12).SequenceEqual(end)) continue;
+            for (int split = 512; split <= size - 12; split += 512)
+            {
+                ct.ThrowIfCancellationRequested();
+                if ((budget -= size) < 0) return false;
+                long b = c.Start + split;
+                if (Unsafe(c.Start, b) || Unsafe(b + gap, c.Start + size + gap)) continue;
+                raw.AsSpan(0, split).CopyTo(buffer);
+                raw.AsSpan(split + gap, size - split).CopyTo(buffer.AsSpan(split));
+                var check = PngCheck.Run(buffer, ct);
+                if (check.State != CheckState.FullPassed || !check.Checksum) continue;
+                if (winner is not null) return false;
+                winner = (buffer.ToArray(), check, [new(c.Start, split), new(b + gap, size - split)]);
+            }
+        }
+        if (winner is not { } w) return false;
+        var reason = "지운 목록의 크기와 두 조각의 PNG 확인 값, 압축 해제 결과가 맞습니다. 원래 연결은 추정입니다.";
+        Store(new("png", c.Start, []), c.Start + size, w.Data, w.Check with { Reason = reason }, false, ct, w.Segments);
+        return true;
+    }
+
+    Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, bool onLive, CancellationToken cancel, IReadOnlyList<Extent>? segments = null)
     {
         long size = end - s.Start;
         string name = $"s{s.Start / StructureScan.Sector:D7}.{s.Ext}", rel = $@"{Folder}\{_n / 1000:D4}\{_n++}.{s.Ext}", sha;
@@ -335,7 +385,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = (SafeNames.IsRisky(name) ? Mark.Risky : 0) | (onLive ? Mark.CarvedOnLive : 0) };
         ws.Store.Transaction(() =>
         {
-            ws.Store.Add([(c, [new Extent(s.Start, size)])]);
+            ws.Store.Add([(c, segments ?? [new Extent(s.Start, size)])]);
             ws.Store.SetStage(c.Id, rel, sha);
             ws.Store.SetCheck(c.Id, check.State, check.Reason, check.Tool, check.Raw, check.Checksum);
             if (check.Media is { } m)

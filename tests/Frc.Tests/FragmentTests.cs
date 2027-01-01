@@ -32,7 +32,9 @@ public class FragmentTests(Xunit.Abstractions.ITestOutputHelper output)
                     < 40 => ("txt", Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat($"여행 {i}일째\n", 600)))),
                     _ => ("bin", Samples.Bytes(38000, i))
                 };
-                string file = $@"여름\여행{i:000}.{ext}";
+                // This generator represents each exFAT subdirectory as a single cluster.
+                string dir = fs == ForgeFs.ExFat ? $"여름{i / 11}" : "여름";
+                string file = $@"{dir}\여행{i:000}.{ext}";
                 forge.Write(file, content, overwrite ? 1 : 2 + i % 4, 1 + i % 5);
                 var runs = forge.Where(file, content.Length);
                 Assert.Equal(content.Length, runs.Sum(r => r.Length));
