@@ -41,8 +41,13 @@ try {
         if ($filter -match '진짜|RealUsb|PlaceTests|한_디스크에만') { throw 'unsafe filter' }
         try {
             [IO.File]::WriteAllText($file,$source.Replace($g.Old,$g.New))
-            dotnet test tests/Frc.Tests -c Release --no-restore -p:SyntheticOnly=true -p:TreatWarningsAsErrors=false -m:2 --filter $filter --logger "trx;LogFileName=$i.trx" --results-directory $base *> "$base\$i.log"
-            $code = $LASTEXITCODE
+            # Expected test failures also write to stderr in Windows PowerShell.
+            # Still require a completed TRX with a failed test and exit code 1.
+            try {
+                $ErrorActionPreference = 'Continue'
+                dotnet test tests/Frc.Tests -c Release --no-restore -p:SyntheticOnly=true -p:TreatWarningsAsErrors=false -m:2 --filter $filter --logger "trx;LogFileName=$i.trx" --results-directory $base *> "$base\$i.log"
+                $code = $LASTEXITCODE
+            } finally { $ErrorActionPreference = 'Stop' }
             if (!(Test-Path "$base\$i.trx")) { throw "missing test evidence $i" }
             [xml]$trx = Get-Content "$base\$i.trx" -Raw -Encoding UTF8
             $failed = [int]$trx.TestRun.ResultSummary.Counters.failed
