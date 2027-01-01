@@ -17,7 +17,7 @@ New-Item -ItemType Directory -Path $env:TEMP,$env:LOCALAPPDATA,$env:APPDATA,$env
 $classes = 'Rescue Trip Batch Checkpoint Interrupt' -split ' '
 $extra = @()
 if ($Mode -eq 'Suite') {
-    $classes += 'Ui Check SafeName WriteGuard Audit AuditUi Job Path Shot EngineProcess Setup DeviceLost QuickProgress DeviceName Follow Chaos Search Carve ReviewUi Review' -split ' '
+    $classes += 'Ui Check SafeName WriteGuard Audit AuditUi Job Path Shot EngineProcess Setup DeviceLost QuickProgress DeviceName Fragment Follow Chaos Search Carve ReviewUi Review' -split ' '
     $extra = @('엔진에_넘길_이름','실제_USB에서_확인한_패치','엔진이_끝부분을','보지_못한_끝부분','다른_장치의_결과는','마지막_확인이','엔진이_다른_장치를') |
         ForEach-Object { "FullyQualifiedName~.RealVolumeTests.$_" }
     $extra += @('장치가_','작업_폴더를','저장할_곳을') | ForEach-Object { "FullyQualifiedName~.SleepingDiskTests.$_" }
