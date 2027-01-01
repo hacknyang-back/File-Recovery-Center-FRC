@@ -272,7 +272,7 @@ public sealed class SavePage : Page
             col.Children.Add(Ui.Note(r.Message, "Suspect").At(b: 10));
         if (problem is not null)
         {
-            int saved = r.Items.Count(i => i.Relative is not null);
+            int saved = r.Items.Count(i => i.Relative is not null) + r.UnverifiedMoves;
             string what = saved == 0 ? "작업 보고서를 만들지 못했습니다" : r.End == SaveEnd.Completed && r.Failed == 0 ? "파일은 저장했습니다. 작업 보고서만 만들지 못했습니다" : $"파일 {Text.Count(saved)}개는 저장했지만 작업 보고서를 만들지 못했습니다";
             col.Children.Add(Ui.Note($"{what}: {problem}", "Suspect").At(b: 8));
             col.Children.Add(Ui.Press("보고서만 다시 만들기", () => RetryReport(r)).Id("RetryReport").Left().At(b: 14));

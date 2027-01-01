@@ -35,7 +35,7 @@ public sealed class HomePage : Page
         image.MinHeight = 112;
         image.Margin = new Thickness(0, 0, 14, 14);
         grid.Children.Add(image);
-        var stop = Ui.Col(Ui.Say("원본에는 아무것도 저장하지 마세요.", 15, bold: true).At(b: 4), Ui.Say("C 드라이브에서 지웠다면 이 PC 사용을 멈추고 다른 PC에서 진행하세요."));
+        var stop = Ui.Col(Ui.Say("원본에는 새 파일을 저장하지 마세요.", 15, bold: true).At(b: 4), Ui.Say("C 드라이브에서 지웠다면 이 PC 사용을 멈추고 다른 PC에서 진행하세요."));
         var first = Ui.Wrap(Ui.Press("연습해 볼래요", () => Shell.Go(new LearnPage(Shell, "practice")), "Primary").Id("PracticeFirst").At(r: 10),
             Ui.Press("장치가 자꾸 끊겨요", () => Shell.Tell("여기서 멈춰도 괜찮습니다", "반복해서 연결하거나 읽지 마세요. 장치가 불안정하거나 유일한 중요 자료라면 전문 복구 업체에 먼저 문의하세요.")).Id("StopAdvice"));
         var foot = Ui.Wrap(Ui.Say("파일이 깨져서 안 열리나요? 장치에서 이상한 소리가 나나요?", 14, "Sub").Middle(), Ui.Press("도움말 보기", () => Shell.Go(new HelpPage(Shell)), "Link"), Ui.Say("처음이라 연습부터 하고 싶다면", 14, "Sub").Middle().At(l: 12), Ui.Press("배움터에서 연습하기", () => Shell.Go(new LearnPage(Shell)), "Link"));

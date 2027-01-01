@@ -233,7 +233,9 @@ public sealed class RecoveryJob : IAsyncDisposable
             return;
         }
 
-        if (_devices.List().Where(d => d.Fingerprint == Plan.Fingerprint).Take(2).ToArray() is not [var d])
+        var matches = _devices.List().Where(d => d.Fingerprint == Plan.Fingerprint).Take(2).ToArray();
+        if (matches.Length == 0) throw new IOException("원본 장치가 연결돼 있지 않습니다. 원래 장치를 확인해 주세요.");
+        if (matches is not [var d])
             throw new IOException("원본 장치를 하나로 구별할 수 없습니다. 연결 상태를 확인해 주세요.");
         // 다시 꽂으면 드라이브 글자가 바뀌기도 한다. 같은 장치에서 크기가 같은 드라이브가 하나뿐이면 그것이다.
         var same = d.Volumes.Where(v => v.Letter is not null && v.Size == Plan.SourceLength).ToList();

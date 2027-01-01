@@ -160,6 +160,11 @@ public sealed class SearchPage : Page
 
     void Paint()
     {
+        if (!ReferenceEquals(Host.Job, _job) || !ReferenceEquals(Shell.Current, this))
+        {
+            _tick.Stop();
+            return;
+        }
         bool quick = _job.Phase == JobPhase.Quick, deep = _job.Phase == JobPhase.Deep;
         string? qdone = _job.View.Get("quick"), ddone = _job.View.Get("deep");
         var (line, part) = QuickLine(DateTime.UtcNow - _job.PhaseStarted, _job.QuickFound, _job.QuickRead, _job.Plan.SourceLength);

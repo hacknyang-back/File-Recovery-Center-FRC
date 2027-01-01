@@ -25,6 +25,7 @@ public sealed record SaveProgress(int Done, int Total, long Bytes, long TotalByt
 public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedItem> Items, TimeSpan Took, string? Message)
 {
     public int Requested { get; init; } = Items.Count;
+    public int UnverifiedMoves { get; init; }
     public int Confirmed => Items.Count(i => i.Relative is not null && i.Complete);
     public int Partial => Items.Count(i => i.Relative is not null && !i.Complete);
     public int Remaining => Requested - Items.Count;
@@ -93,7 +94,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         var present = all.Select(c => c.Id).ToHashSet();
         foreach (long id in ids.Where(id => !present.Contains(id)))
             items.Add(new SavedItem(id, "(목록에서 없어진 파일)", "", 0, Shown.Unknown, null, null, null, false, false, "고른 뒤에 정밀 검색이 새로 찾은 것으로 바뀌었습니다. 목록에서 다시 골라 주세요.", null));
-        int failed = items.Count;
+        int failed = items.Count, unverified = 0;
         bool lost = false, noted = true;
         // 파일은 이미 제자리에 있다. 작업 기록에 적지 못한 것 때문에 저장하지 못했다고 말하지 않는다.
         void Note(Action write)
@@ -167,6 +168,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 break;
             }
 
+            bool published = false;
             string? temp = null;
             try
             {
@@ -237,6 +239,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                     (receipt with { Relative = name }).Write(ws.Store, root);
                 });
                 temp = null;
+                published = true;
                 receipt = receipt with { Relative = rel };
                 if (!receipt.Verify(root, CancellationToken.None))
                 {
@@ -257,7 +260,8 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             catch (GuardException e)
             {
                 end = SaveEnd.PlaceChanged;
-                message = e.Message;
+                if (published) unverified++;
+                message = (published ? "최종 이름을 붙인 사본을 다시 읽지 못해 미처리로 남겼습니다. " : "") + e.Message;
                 break;
             }
             catch (IOException e) when ((e.HResult & 0xFFFF) is 112 or 39)
@@ -302,7 +306,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
 
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));
         Note(() => ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}"));
-        var r = new SaveResult(end, folder, items, clock.Elapsed, message) { Requested = ids.Count };
+        var r = new SaveResult(end, folder, items, clock.Elapsed, message) { Requested = ids.Count, UnverifiedMoves = unverified };
         return noted || r.Items.All(i => i.Relative is null) ? r : r.WithNote(NotNoted);
     }
 
