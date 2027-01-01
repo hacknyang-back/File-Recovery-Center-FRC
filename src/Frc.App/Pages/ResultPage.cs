@@ -1013,9 +1013,9 @@ public sealed class ResultPage : Page
         var got = _job.View.Many(_job.View.Ids(new Filter { DeletedOnly = true, HideCarved = true }));
         foreach (var a in list)
         {
-            var c = got.FirstOrDefault(x => x.Name == a.Name);
+            var c = got.FirstOrDefault(x => x.Name == a.Name && (a.Folder is null || x.Folder.Trim('/') == a.Folder));
             bool same = c?.Sha256 == a.Sha256;
-            col.Children.Add(Ui.Card(Ui.Col(Ui.Row(Ui.Say(a.Name, 15, bold: true).At(r: 12), c is null ? Ui.Say("찾지 못함", 14, "Sub") : Ui.Badge(c.Shown)), Ui.Say(a.What).At(t: 4), Ui.Say(a.Expect, 14, "Sub").At(t: 2), c is null ? null : Ui.Say(c.Sha256 is null ? "아직 꺼내 보지 않아 견줄 수 없습니다." : same ? "실제로 견주면: 처음 내용과 완전히 같습니다." : "실제로 견주면: 처음 내용과 다릅니다.", 14, "Accent", true).At(t: 4)), 10).At(b: 8));
+            col.Children.Add(Ui.Card(Ui.Col(Ui.Row(Ui.Say(a.Folder is null ? a.Name : a.Folder + " / " + a.Name, 15, bold: true).At(r: 12), c is null ? Ui.Say("찾지 못함", 14, "Sub") : Ui.Badge(c.Shown)), Ui.Say(a.What).At(t: 4), Ui.Say(a.Expect, 14, "Sub").At(t: 2), c is null ? null : Ui.Say(c.Sha256 is null ? "아직 꺼내 보지 않아 견줄 수 없습니다." : same ? "실제로 견주면: 처음 내용과 완전히 같습니다." : "실제로 견주면: 처음 내용과 다릅니다.", 14, "Accent", true).At(t: 4)), 10).At(b: 8));
         }
 
         var box = Ui.Scroll(col);

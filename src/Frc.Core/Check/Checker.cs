@@ -179,6 +179,8 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             if (Gone(c, info) is { } gone)
                 return gone;
             ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
+            if (ext is ".nef" or ".arw" or ".dng" or ".cr2" or ".pef" or ".srw" or ".nrw")
+                return CheckResult.CannotCheck("카메라 RAW", "센서 원본은 해독하지 않았습니다. 내장 JPEG이 있으면 작은 미리보기만 보여 줍니다.");
             // FAT32에서 긴 이름을 잃으면 .docx가 .DOC로 보인다. 내용이 ZIP이면 줄기 전의 형식으로 다시 본다.
             if (head.Head.AsSpan().StartsWith("PK\x03\x04"u8) && (ext is ".doc" or ".xls" or ".ppt" or ".hwp"))
                 return await Inner(c, false, null, cancel, ext + "x").ConfigureAwait(false) is var r && r.State == CheckState.FullPassed ? r with

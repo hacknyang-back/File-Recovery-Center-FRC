@@ -4,7 +4,7 @@ using System.Text;
 
 namespace HackNyang.Frc.Learn;
 
-public sealed record PracticeAnswer(string Name, string What, string Expect, string Sha256);
+public sealed record PracticeAnswer(string Name, string What, string Expect, string Sha256, string? Folder = null);
 /// <summary>연습용 USB 이미지. 진짜 USB 없이 지우기, 조각나기, 덮어쓰기를 모두 겪은 파일들을 담는다.</summary>
 public static class Practice
 {
@@ -43,6 +43,63 @@ public static class Practice
         Answer("보고서.docx", doc, "한 덩어리로 저장했다가 지웠습니다.", "문서 안의 확인 값(CRC)까지 맞아 \"검사 통과\"가 됩니다.");
         Answer("메모.txt", note, "한 덩어리로 저장했다가 지웠습니다.", "글자 파일은 맞는지 확인할 값이 없어 내용이 온전해도 \"확인 못 함\"입니다.");
         return list;
+    }
+
+    public static List<PracticeAnswer> Trip(string path, IReadOnlyList<byte[]> photos, byte[] small)
+    {
+        using var f = new ImageForge(path, ForgeFs.Fat32, Size);
+        var list = new List<PracticeAnswer>();
+        void Put(string folder, string name, byte[] data, string what, string expect, byte[]? original = null)
+        {
+            f.Write(folder + "\\" + name, data);
+            list.Add(new(name, what, expect, Convert.ToHexStringLower(SHA256.HashData(original ?? data)), folder));
+        }
+        Put("여름", "여행.jpg", photos[0], "첫날 바다입니다.", "다음 날 사진과 이름이 같아도 두 사진을 모두 저장할 수 있습니다.");
+        Put("가을", "여행.jpg", photos[1], "다음 날 산입니다.", "같은 이름의 바다와 나란히 비교해 보세요.");
+        Put("여름", "고양이.jpg", photos[2], "지운 자리에 다른 자료가 쓰였습니다.", "같은 이름과 크기가 남아도 사라진 픽셀은 알 수 없습니다.");
+        Put("가을", "별.jpg", photos[3], "원래 내용이 남아 있습니다.", "사진 아래쪽까지 확대해 보세요.");
+        // Synthetic TIFF/EP envelope with just an IFD1 JPEG, no sensor data.
+        using var raw = new MemoryStream();
+        using (var w = new BinaryWriter(raw, Encoding.UTF8, true))
+        {
+            w.Write("II"u8); w.Write((ushort)42); w.Write(8); w.Write((ushort)0); w.Write(14);
+            w.Write((ushort)2);
+            foreach (var (tag, value) in new[] { (513,44), (514,small.Length) })
+            {
+                w.Write((ushort)tag); w.Write((ushort)4); w.Write(1); w.Write(value);
+            }
+            w.Write(0); w.Write(small);
+        }
+        Put("가을", "작은사진.dng", raw.ToArray(), "카메라의 작은 미리보기만 남긴 모형입니다.", "원본 해상도로 출력할 수 없습니다.", [.. raw.ToArray(), .. photos[4]]);
+        byte[] old = Itinerary();
+        Put("가을", "일정.pdf", old, "최종 일정이 사라지고 이전 판만 남았습니다.", "열린다는 사실만으로 마지막 편집본인지 알 수 없습니다.", [.. old, .. "% later edit\n"u8]);
+        foreach (var a in list) f.Delete(a.Folder + "\\" + a.Name);
+        f.Overwrite(@"여름\고양이.jpg", Noise(photos[2].Length / 2, 23));
+        return list;
+    }
+
+    static byte[] Itinerary()
+    {
+        const string text = "BT /F1 20 Tf 40 360 Td (Day 1 - beach / draft) Tj ET\n";
+        var b = new StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        foreach (string body in new[]
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 420 500] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            $"<< /Length {text.Length} >>\nstream\n{text}endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        })
+        {
+            offsets.Add(b.Length);
+            b.Append($"{offsets.Count} 0 obj\n{body}\nendobj\n");
+        }
+        int x = b.Length;
+        b.Append("xref\n0 6\n0000000000 65535 f \n");
+        foreach (int at in offsets) b.Append($"{at:D10} 00000 n \n");
+        b.Append($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n");
+        return Encoding.ASCII.GetBytes(b.ToString());
     }
 
     static byte[] Noise(int n, int seed)

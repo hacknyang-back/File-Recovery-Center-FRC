@@ -11,7 +11,7 @@
     <DefineConstants>$(DefineConstants);SYNTHETIC_ONLY</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(SyntheticOnly)' == 'true'">
-    <Compile Remove="RealUsbTests.cs;RealVolumeTests.cs" />
+    <Compile Remove="RealUsbTests.cs" />
   </ItemGroup>
   <ItemGroup><Using Include="Xunit" /><Using Include="System.IO" /></ItemGroup>
   <ItemGroup>

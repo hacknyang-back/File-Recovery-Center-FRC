@@ -215,11 +215,14 @@ public sealed class LearnPage : Page
     // ── 연습 ──
     UIElement Practise()
     {
-        var go = Ui.Press("연습 USB 만들고 찾기", StartPractice, "Primary").Id("StartPractice");
-        return Ui.Col(P("진짜 USB 없이 처음부터 끝까지 해 봅니다. 복구냥이 작은 가짜 USB(이미지 파일)를 만들고, 그 안에 사진 네 장과 문서를 저장했다가 다섯 개를 지웁니다. 어떤 것은 조각내고, 어떤 것은 일부를 덮어씁니다."), Ui.Card(Ui.Col(Ui.Say("이렇게 해 보세요", 16, bold: true).At(b: 6), Ui.Say("1. 빠른 검색이 끝나면 파일마다 상태가 어떻게 다른지 봅니다."), Ui.Say("2. 손상 의심 사진을 골라 미리보기와 \"왜 이렇게 판단했나요\"를 읽습니다.").At(t: 4), Ui.Say("3. 위쪽의 정답 보기를 눌러 내 생각과 견줍니다.").At(t: 4), Ui.Say("4. 정밀 검색도 해 보고, 같은 사진이 이름 없이 또 나오는 것을 확인합니다.").At(t: 4), Ui.Say("5. 고른 파일을 저장하고 작업 보고서를 열어 봅니다.").At(t: 4))).At(b: 14), Ui.Say("가짜 USB는 작업 폴더 안의 파일 하나이고, 이 PC의 진짜 USB나 디스크는 읽지 않습니다. 끝나면 작업 목록에서 지울 수 있습니다.", 13, "Sub").At(b: 14), go.Left());
+        var go = Ui.Press("연습 USB 만들고 찾기", () => StartPractice(false), "Primary").Id("StartPractice");
+        return Ui.Col(Ui.Card(Ui.Col(Ui.Head("3분 연습 · 여행 사진 다섯 장"),
+            P("같은 이름의 두 사진을 비교하고, 작은 사진만 남은 파일과 덮어쓴 사진을 찾아보세요. 함께 찾은 일정표가 최신 판인지도 생각해 보세요."),
+            Ui.Press("여행 사진 찾기", () => StartPractice(true), "Primary").Id("TripPractice").Left())).At(b: 16),
+            Ui.Head("기본 연습"), P("진짜 USB 없이 처음부터 끝까지 해 봅니다. 복구냥이 작은 가짜 USB(이미지 파일)를 만들고, 그 안에 사진 네 장과 문서를 저장했다가 다섯 개를 지웁니다. 어떤 것은 조각내고, 어떤 것은 일부를 덮어씁니다."), Ui.Card(Ui.Col(Ui.Say("이렇게 해 보세요", 16, bold: true).At(b: 6), Ui.Say("1. 빠른 검색이 끝나면 파일마다 상태가 어떻게 다른지 봅니다."), Ui.Say("2. 손상 의심 사진을 골라 미리보기와 \"왜 이렇게 판단했나요\"를 읽습니다.").At(t: 4), Ui.Say("3. 위쪽의 정답 보기를 눌러 내 생각과 견줍니다.").At(t: 4), Ui.Say("4. 정밀 검색도 해 보고, 같은 사진이 이름 없이 또 나오는 것을 확인합니다.").At(t: 4), Ui.Say("5. 고른 파일을 저장하고 작업 보고서를 열어 봅니다.").At(t: 4))).At(b: 14), Ui.Say("가짜 USB는 작업 폴더 안의 파일 하나이고, 이 PC의 진짜 USB나 디스크는 읽지 않습니다. 끝나면 작업 목록에서 지울 수 있습니다.", 13, "Sub").At(b: 14), go.Left());
     }
 
-    async void StartPractice()
+    async void StartPractice(bool trip)
     {
         if (!await Shell.CloseJob())
             return;
@@ -235,17 +238,17 @@ public sealed class LearnPage : Page
             string disk = Path.GetPathRoot(Path.GetFullPath(place.Path))!.TrimEnd('\\');
             if (await Shell.Ask("연습 파일을 만들까요?", [$"{disk} 드라이브에 연습용 파일 약 {Text.Size(Practice.Size)}를 새로 씁니다.", $"되찾을 파일이 {disk} 드라이브에 있었다면 연습하지 마세요. 새로 쓰는 자리에 지운 파일이 있었다면 그 파일은 되찾을 수 없습니다.", "만들 곳: " + place.Path], ["만들고 시작", "그만두기"]) != 0)
                 return;
-            var photos = Enumerable.Range(0, 4).Select(Photo).ToList();
+            var photos = Enumerable.Range(0, trip ? 5 : 4).Select(Photo).ToList();
+            byte[] small = trip ? SmallPhoto() : [];
             string folder = JobShelf.NewFolder(place.Path, "연습 USB", DateTime.Now);
             made = folder;
-            using (var root = new SafeRoot(guard, folder))
-            {
-            }
+            using var root = new SafeRoot(guard, folder);
 
             string image = Path.Combine(folder, Practice.FileName);
             var (job, answers) = await Task.Run(() =>
             {
-                var a = Practice.Create(image, photos);
+                root.Recheck();
+                var a = trip ? Practice.Trip(image, photos, small) : Practice.Create(image, photos);
                 return (RecoveryJob.Create(Host.Engines, Host.Locator, Host.Devices, folder, JobPlan.ForImage(image, Situation.Deleted, Enum.GetValues<Store.FileKind>()) with { Practice = true, SourceName = "연습 USB" }), a);
             });
             made = null;
@@ -277,6 +280,17 @@ public sealed class LearnPage : Page
     }
 
     /// <summary>연습용 사진을 그 자리에서 그린다. 남의 사진을 넣지 않으려고 그림으로 만든다.</summary>
+    static byte[] SmallPhoto()
+    {
+        using var input = new MemoryStream(Photo(4));
+        var frame = BitmapFrame.Create(input);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 75 };
+        encoder.Frames.Add(BitmapFrame.Create(new TransformedBitmap(frame, new ScaleTransform(0.2, 0.2))));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
     internal static byte[] Photo(int n)
     {
         const int W = 1280, H = 853;

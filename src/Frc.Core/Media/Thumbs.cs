@@ -154,9 +154,12 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
             if (embedded)
             {
                 // Only the explicitly referenced JPEG in IFD1, never an arbitrary signature.
-                using var raw = File.OpenRead(file);
-                byte[] head = new byte[(int)Math.Min(raw.Length, 16L << 20)];
-                await raw.ReadExactlyAsync(head, cancel).ConfigureAwait(false);
+                byte[] head;
+                using (var raw = File.OpenRead(file))
+                {
+                    head = new byte[(int)Math.Min(raw.Length, 16L << 20)];
+                    await raw.ReadExactlyAsync(head, cancel).ConfigureAwait(false);
+                }
                 if (Check.Exif.Thumb(head) is not { } thumb || !head.AsSpan(thumb.At, thumb.Size).StartsWith(new byte[] { 255, 216, 255 }))
                     return null;
                 string rel = $@"cache\{Guid.NewGuid():N}.jpg";
