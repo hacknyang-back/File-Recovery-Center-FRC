@@ -14,7 +14,7 @@ $env:FRC_ENGINES = "$root\engines"
 $env:FRC_SHOTS = "$run\shots"
 $env:DOTNET_PROCESSOR_COUNT = '2'
 New-Item -ItemType Directory -Path $env:TEMP,$env:LOCALAPPDATA,$env:APPDATA,$env:FRC_SHOTS | Out-Null
-$classes = 'Rescue Trip Batch Checkpoint' -split ' '
+$classes = 'Rescue Trip Batch Checkpoint Interrupt' -split ' '
 $extra = @()
 if ($Mode -eq 'Suite') {
     $classes += 'Ui Check SafeName WriteGuard Audit AuditUi Job Path Shot EngineProcess Setup DeviceLost QuickProgress DeviceName Follow Chaos Search Carve ReviewUi Review' -split ' '
