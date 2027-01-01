@@ -175,6 +175,8 @@ public sealed class SearchPage : Page
             _db.Value = p.Fraction;
         _deep.Shown(!deep && !quick && qdone is not null && (_job.HasSource || _job.SourceLost));
         _d.Text = deep ? p is null ? "준비하는 중" : $"{(p.Pass == CarveProgress.FollowPass ? "마지막 확인 " : "")}{p.Fraction * 100:0}%, {Text.Count(p.Found)}개 찾음, 남은 시간 {(p.Left is { } l && DateTime.UtcNow - _job.PhaseStarted > TimeSpan.FromSeconds(20) ? Text.About(l) : "계산 중")}" : ddone is not null ? (_job.View.Get("deep_end") == nameof(CarveEnd.Completed) ? "✓ " : "") + ddone : "아직 시작하지 않았습니다. 이름이 사라진 파일까지 찾고 싶을 때 씁니다.";
+        if (!deep && _job.View.Get("deep_end") == "Running" && _job.View.Get("deep_pass") is { } checkpoint)
+            _d.Text += " 마지막 기록 " + checkpoint;
         if (deep)
             CountKinds();
         _dk.Shown(deep);

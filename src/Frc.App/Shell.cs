@@ -51,6 +51,9 @@ public sealed class Shell : Window
     };
     readonly DockPanel _main;
     readonly Button _shelf;
+    readonly TextBlock _source = Ui.Say("", 13, bold: true);
+    readonly TextBlock _target = Ui.Say("", 13);
+    readonly Border _protection;
     bool _closing;
     public AppHost Host { get; }
     public Page Current { get; private set; } = null!;
@@ -86,6 +89,17 @@ public sealed class Shell : Window
         _steps.HorizontalAlignment = HorizontalAlignment.Center;
         _main = new DockPanel();
         _main.Children.Add(bar.Docked(Dock.Top));
+        foreach (var label in new[] { _source, _target })
+        {
+            label.TextWrapping = TextWrapping.NoWrap;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+        }
+        _protection = new Border
+        {
+            Padding = new Thickness(22, 4, 22, 6),
+            Child = Ui.Grid("", "* *", _source.At(r: 10), _target.Cell(0, 1))
+        }.Fill("Panel");
+        _main.Children.Add(_protection.Docked(Dock.Top));
         _main.Children.Add(_body);
         Content = Ui.Grid("*", "*", _main, _over);
         PreviewKeyDown += Keys;
@@ -131,10 +145,31 @@ public sealed class Shell : Window
         Go(c);
     }
 
+    internal void ShowTarget(string folder, bool allowed)
+    {
+        _target.Text = (allowed ? "▣  사본 저장  ·  " : "⊘  저장 불가  ·  ") + folder;
+        _target.ToolTip = _target.Text;
+        _target.Ink(allowed ? "Accent" : "Danger");
+    }
+
     void Paint()
     {
         _steps.Children.Clear();
         int now = Current.Step;
+        var plan = Host.Job?.Plan;
+        _protection.Visibility = now >= 3 && (plan is not null || Host.ImagePath is not null || Host.Disk is not null)
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (_protection.IsVisible || _protection.Visibility == Visibility.Visible)
+        {
+            var name = plan?.SourceName ?? Host.SourceName;
+            var kind = plan?.Practice == true ? "연습" : (plan?.ImagePath ?? Host.ImagePath) is not null ? "이미지" : Host.Disk?.Bus.ToString() ?? "장치";
+            _source.Text = $"▤  읽기 전용  ·  {kind}  ·  {name}" +
+                (plan?.ImagePath is not null ? $"  {Text.Size(plan.SourceLength)}" : "");
+            _source.ToolTip = _source.Text;
+            _target.Text = Host.Job is { } j ? $"▣  작업 폴더  ·  {j.Ws.Path}" : "▣  원본과 다른 디스크에 저장하세요";
+            _target.Ink("Text");
+            _target.ToolTip = _target.Text;
+        }
         if (now == 0)
         {
             AutomationProperties.SetName(_steps, "");

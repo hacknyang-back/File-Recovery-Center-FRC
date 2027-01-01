@@ -106,6 +106,7 @@ public sealed class SavePage : Page
             _why.Text = v.Ok ? $"✓ {v.Message} 남은 공간 {Text.Size(WriteGuard.FreeSpace(f) ?? 0)}" : v.Message;
             _why.Ink(v.Ok ? "Accent" : "Danger");
             _go.IsEnabled = v.Ok;
+            if (ReferenceEquals(Shell.Current, this)) Shell.ShowTarget(f, v.Ok);
         }
     }
 

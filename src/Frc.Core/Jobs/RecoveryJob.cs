@@ -105,6 +105,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             {
                 Ws.Store.Set("plan", plan.ToJson());
                 Ws.Store.Set("product_version", Product.Version);
+                Ws.Store.Set("engines", string.Join(", ", EngineCatalog.Manifest.Packages.Select(p => $"{p.Id} {p.Version} {p.PackageSha256}")));
                 Ws.Store.Set("created", DateTime.UtcNow.ToString("O"));
                 SetStatus(JobStatus.Stopped);
                 Ws.Store.Checkpoint(); // 전원이 나가도 작업 목록에서 이 작업을 알아볼 수 있게 한다
@@ -317,11 +318,22 @@ public sealed class RecoveryJob : IAsyncDisposable
             throw new InvalidOperationException("빠른 검색은 이미 했습니다.");
         Reconnect();
         QuickFound = QuickRead = 0;
+        long lastRead = 0;
+        Store.Set("quick_bytes", "0");
         var r = await QuickSearch.RunAsync(Engines, Source(), Ws, new Direct<long>(n =>
         {
             QuickFound = n;
             Touch();
-        }), ct, Unread(), n => QuickRead = n).ConfigureAwait(false);
+        }), ct, Unread(), n =>
+        {
+            QuickRead = n;
+            if (n - lastRead >= 64L << 20)
+            {
+                Store.Set("quick_bytes", n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                lastRead = n;
+            }
+        }).ConfigureAwait(false);
+        Store.Set("quick_bytes", QuickRead.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Quick = r;
         QuickFound = r.Found;
         QuickTook = clock.Elapsed;
@@ -349,6 +361,8 @@ public sealed class RecoveryJob : IAsyncDisposable
         Store.Transaction(() =>
         {
             Store.Set("deep_end", "Running");
+            Store.Set("deep_pass", null);
+            Store.Set("deep_kinds", string.Join(",", kinds));
             Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");
             Store.Set("deep_gaps", null);
             Store.Remove(Engine.PhotoRec, Engine.Structure);
@@ -361,9 +375,15 @@ public sealed class RecoveryJob : IAsyncDisposable
 
         DeepProgress = null;
         Deep = null;
+        int percent = -1;
         var r = await new PhotoRecEngine(Engines).RunAsync(Source(), Ws, kinds, new Direct<CarveProgress>(p =>
         {
             DeepProgress = p;
+            if ((int)(100 * p.Fraction) != percent)
+            {
+                percent = (int)(100 * p.Fraction);
+                Store.Set("deep_pass", $"PhotoRec {p.Pass}회차 {percent}% (엔진 추정, 다시 찾으면 처음부터)");
+            }
             Touch();
             Wake();
         }), ct, Unread()).ConfigureAwait(false);
@@ -522,15 +542,23 @@ public sealed class RecoveryJob : IAsyncDisposable
         using var ct = CancellationTokenSource.CreateLinkedTokenSource(cancel, _life.Token);
         using var awake = new KeepAwake();
         int done = 0;
-        for (int i = 0; i < ids.Count; i++)
+        int i = -1;
+        foreach (var group in ids.Chunk(128))
         {
             ct.Token.ThrowIfCancellationRequested();
-            progress?.Report((i, ids.Count, 0));
-            var c = Store.Find(ids[i]);
-            if (c is null || !NeedsFull(c) || !Readable(c))
-                continue;
-            await Task.Run(() => CheckOne(c, true, new Direct<double>(d => progress?.Report((i, ids.Count, d))), ct.Token), CancellationToken.None).ConfigureAwait(false);
-            done++;
+            // A changing search needs the newest marks and stage path on every read.
+            var page = Phase == JobPhase.Idle ? Store.Many(group).DistinctBy(x => x.Id).ToDictionary(x => x.Id) : null;
+            foreach (var id in group)
+            {
+                i++;
+                ct.Token.ThrowIfCancellationRequested();
+                if (i % 32 == 0) progress?.Report((i, ids.Count, 0));
+                var c = page is null || Phase != JobPhase.Idle ? Store.Find(id) : page.GetValueOrDefault(id);
+                if (c is null || !NeedsFull(c) || !Readable(c))
+                    continue;
+                await Task.Run(() => CheckOne(c, true, new Direct<double>(d => progress?.Report((i, ids.Count, d))), ct.Token), CancellationToken.None).ConfigureAwait(false);
+                done++;
+            }
         }
 
         progress?.Report((ids.Count, ids.Count, 0));
