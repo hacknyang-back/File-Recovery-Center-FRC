@@ -25,8 +25,11 @@ public sealed class BlockWalk(Func<long, Memory<byte>, int> read, long length, i
     long _at;
     public long Length => length;
 
+    internal string? Image { get; }
+    internal void Resume(long offset) => _at = offset;
     public BlockWalk(SourceReader s) : this((o, m) => s.Read(o, m.Span), s.Length)
     {
+        if (!s.IsDevice) Image = s.Path;
     }
 
     public int Next(byte[] buffer, List<Extent> bad)
@@ -235,7 +238,15 @@ public static class Imager
         }
         if (WriteGuard.FreeSpace(ws.Path) is long free && free < src.Length + keep)
             return Stop(ImageEnd.OutOfSpace, $"복사본을 만들려면 {Text.Size(src.Length + keep)}가 필요하지만 {Text.Size(free)}만 남아 있습니다.");
+        // Only regular, locked image files can opt into resuming. Never repeat
+        // a physical read just to fingerprint a failing device.
+        var image = (src as BlockWalk)?.Image;
+        string? input = image is null ? null : await Task.Run(() => Saver.HashOnDisk(image, cancel)).ConfigureAwait(false);
+        const string partial = "copy.partial";
+        if (input is not null && File.Exists(ws.Full(partial)) && ws.Store.Get("prefix_input") != input)
+            throw new IOException("이전 이미지와 내용이 다릅니다. 다른 작업 폴더를 골라 주세요.");
         string? sha = null;
+        bool preserved = false;
         ImageEnd end = ImageEnd.Completed;
         string why = "";
         await Task.Run(() =>
@@ -245,7 +256,42 @@ public static class Imager
             var clock = System.Diagnostics.Stopwatch.StartNew();
             long tick = 0;
             var one = new List<Extent>();
-            using var f = ws.Root.Create(FileName, 0, FileOptions.SequentialScan);
+            FileStream Open()
+            {
+                if (input is null || !File.Exists(ws.Full(partial)))
+                    return ws.Root.Create(FileName, 0, FileOptions.SequentialScan);
+                ws.Root.Recheck();
+                ws.Root.RequirePrivateFile(partial);
+                using (var previous = File.OpenRead(ws.Full(partial)))
+                {
+                    if (SaveReceipt.FileId(previous) != ws.Store.Get("prefix_id") ||
+                        previous.Length > src.Length || previous.Length.ToString() != ws.Store.Get("prefix_bytes"))
+                        throw new IOException("보관한 이미지 조각이 바뀌었습니다.");
+                    for (int n; (n = previous.Read(buf)) > 0;)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        hash.AppendData(buf, 0, n);
+                        done += n;
+                    }
+                    if (Convert.ToHexStringLower(hash.GetCurrentHash()) != ws.Store.Get("prefix_hash"))
+                        throw new IOException("보관한 이미지 내용이 달라 이어서 쓰지 않았습니다.");
+                }
+                ws.Root.Recheck();
+                File.Move(ws.Full(partial), full, false);
+                ws.Root.RequirePrivateFile(FileName);
+                var f = new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+                try
+                {
+                    if (SaveReceipt.FileId(f) != ws.Store.Get("prefix_id") || f.Length != done)
+                        throw new IOException("복사 대상이 달라졌습니다.");
+                    ws.Store.Set("image_resumed", done.ToString());
+                    ((BlockWalk)src).Resume(done);
+                    f.Position = done;
+                    return f;
+                }
+                catch { f.Dispose(); throw; }
+            }
+            using var f = Open();
             try
             {
                 for (; ; )
@@ -273,9 +319,10 @@ public static class Imager
                         break;
                     }
 
-                    if (clock.ElapsedMilliseconds - tick < 300)
+                    if (done != ReaderPipe.Block && clock.ElapsedMilliseconds - tick < 300)
                         continue;
                     tick = clock.ElapsedMilliseconds;
+                    ws.Store.Set("image_progress", $"[0,{done})/{src.Length} 오류 {string.Join(' ', bad.Select(b => $"{b.Start}+{b.Length}"))}");
                     double v = done / clock.Elapsed.TotalSeconds;
                     progress?.Report(new ImageProgress(done, src.Length, v, clock.Elapsed.TotalSeconds < 3 ? null : TimeSpan.FromSeconds((src.Length - done) / Math.Max(1, v)), bad.Count));
                 }
@@ -305,7 +352,24 @@ public static class Imager
             {
                 end = ImageEnd.OutOfSpace;
             }
+            if (end == ImageEnd.Cancelled && input is not null && done > 0 && bad.Count == 0 && f.Length == done)
+            {
+                f.Flush(true);
+                ws.Store.Transaction(() =>
+                {
+                    ws.Store.Set("prefix_input", input);
+                    ws.Store.Set("prefix_hash", Convert.ToHexStringLower(hash.GetCurrentHash()));
+                    ws.Store.Set("prefix_bytes", done.ToString());
+                    ws.Store.Set("prefix_id", SaveReceipt.FileId(f));
+                });
+                f.Dispose();
+                ws.Root.Recheck();
+                File.Move(full, ws.Full(partial), false);
+                preserved = true;
+            }
         }, CancellationToken.None).ConfigureAwait(false);
+        if (preserved)
+            return Stop(end, $"이미지의 앞 {Text.Size(done)}를 따로 보관했습니다. 같은 이미지를 확인하고 이어서 복사할 수 있습니다.");
         if (end != ImageEnd.Completed)
         {
             try
@@ -330,6 +394,7 @@ public static class Imager
             try
             {
                 // 해시가 적혀 있으면 "복사를 마쳤다"는 뜻이므로 맨 나중에 적는다. 그래야 못 읽은 자리를 잊은 채 온전한 복사본으로 다루지 않는다.
+                ws.Store.Set("image_progress", $"[0,{done})/{src.Length}");
                 ws.Store.Set("image_bad", string.Join(' ', bad.Select(b => $"{b.Start}+{b.Length}")));
                 ws.Store.Set("image_sha256", sha);
             }
