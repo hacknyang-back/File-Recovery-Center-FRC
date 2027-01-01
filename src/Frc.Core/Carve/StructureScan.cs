@@ -45,7 +45,7 @@ public sealed class StructureScan(ReadAt read, long length)
     /// <param name="progress">읽은 비율(0~1).</param>
     public ScanResult Run(IReadOnlySet<string> kinds, Action<double>? progress, CancellationToken cancel)
     {
-        bool pictures = kinds.Overlaps(["jpg", "png", "gif"]), pdf = kinds.Contains("pdf"), zip = kinds.Contains("zip");
+        bool pictures = kinds.Overlaps(["jpg", "png", "gif", "tif"]), pdf = kinds.Contains("pdf"), zip = kinds.Contains("zip");
         Span<byte> seam = stackalloc byte[8];
         for (long at = 0; at < length; at += Window.Block)
         {
@@ -54,7 +54,7 @@ public sealed class StructureScan(ReadAt read, long length)
             for (int i = 0; i + 16 <= size; i += Sector)
             {
                 var h = _w.At(at + i); // 따라가는 동안 창의 덩어리가 바뀔 수 있어 매번 다시 얻는다
-                if (h[0] is not (0xFF or 0x89 or (byte)'G' or (byte)'%'))
+                if (h[0] is not (0xFF or 0x89 or (byte)'G' or (byte)'I' or (byte)'M' or (byte)'%'))
                     continue;
                 string? ext = pictures ? Head(h) : null;
                 if (ext is not null && kinds.Contains(ext))
@@ -131,6 +131,8 @@ public sealed class StructureScan(ReadAt read, long length)
     {
         0xFF when h[1] == 0xD8 && h[2] == 0xFF && h[3] is 0xC0 or 0xC2 or 0xC4 or 0xDB or 0xDD or 0xEE or 0xFE or (>= 0xE0 and <= 0xEF) => "jpg",
         0x89 when h[..8].SequenceEqual(Check.PngCheck.Magic) && h[12..16].SequenceEqual("IHDR"u8) => "png",
+        (byte)'I' when h.StartsWith("II*\0"u8) => "tif",
+        (byte)'M' when h.StartsWith("MM\0*"u8) => "tif",
         (byte)'G' when h[..6].SequenceEqual("GIF87a"u8) || h[..6].SequenceEqual("GIF89a"u8) => "gif",
         _ => null
     };
@@ -147,7 +149,12 @@ public sealed class StructureScan(ReadAt read, long length)
         try
         {
             long limit = Math.Min(length, start + MaxPicture);
-            if (ext == "jpg")
+            if (ext == "tif")
+            {
+                var t = new TiffRange((at, dst) => _w.Get(start + at, dst) ? dst.Length : 0, limit - start, Spend, cancel);
+                if (t.Measure() is > 0 and var size) Add(ext, start, start + size);
+            }
+            else if (ext == "jpg")
             {
                 if (Jpeg(start, limit, cancel) is { Count: > 0 } ends)
                     Add(ext, start, ends);

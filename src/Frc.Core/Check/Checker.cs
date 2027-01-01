@@ -99,7 +99,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             return CheckResult.CannotCheck("복구냥", "크기가 0인 빈 파일입니다.");
         if (Video.Contains(ext))
             return await VideoAsync(c, full, progress, cancel).ConfigureAwait(false);
-        bool deep = Jpeg.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf" or ".gif";
+        bool deep = ext is ".tif" or ".tiff" || Jpeg.Contains(ext) || Zip.Contains(ext) || ZipCheck.IsOffice(ext) || ext is ".png" or ".pdf" or ".gif";
         if (!deep)
             return await HeadAsync(c, ext, cancel).ConfigureAwait(false);
         if (c.Size > InMemory && !(Zip.Contains(ext) || ZipCheck.IsOffice(ext)))
@@ -129,6 +129,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
     {
         _ when Jpeg.Contains(ext) => JpegCheck.Run(bytes, cancel),
         ".png" => PngCheck.Run(bytes, cancel),
+        ".tif" or ".tiff" => Carve.TiffRange.Inspect(bytes, cancel),
         ".gif" => GifCheck.Run(bytes, cancel),
         ".pdf" => PdfCheck.Run(bytes, cancel),
         _ => ZipCheck.Run(new MemoryStream(bytes, false), ext, cancel)

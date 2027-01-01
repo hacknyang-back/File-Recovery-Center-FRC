@@ -35,7 +35,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
 
     public static HashSet<string> Formats(IEnumerable<FileKind> kinds) => [.. kinds.SelectMany(k => k switch
     {
-        FileKind.Photo => new[] { "jpg", "png", "gif" },
+        FileKind.Photo => new[] { "jpg", "png", "gif", "tif" },
         FileKind.Document => ["pdf", "zip"],
         FileKind.Archive => ["zip"],
         _ => []
