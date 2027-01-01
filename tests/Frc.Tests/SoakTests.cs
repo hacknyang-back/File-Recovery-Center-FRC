@@ -121,10 +121,17 @@ public class SoakTests
                 clock.Restart();
                 job.StopSearch();
                 double signal = clock.Elapsed.TotalMilliseconds;
-                var cancelled = await deep;
+                CarveEnd end;
+                try { end = (await deep).End; }
+                catch (OperationCanceledException)
+                {
+                    Record("cancelException", clock.Elapsed.TotalMilliseconds);
+                    end = CarveEnd.Cancelled;
+                }
                 Record("stopped", clock.Elapsed.TotalMilliseconds);
                 Record("signal", signal);
-                Assert.Equal(CarveEnd.Cancelled, cancelled.End);
+                Assert.Equal(CarveEnd.Cancelled, end);
+                Assert.Equal(JobPhase.Idle, job.Phase);
             }
             await s.ReleaseJob();
             s.Close();

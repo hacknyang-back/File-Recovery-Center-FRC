@@ -111,6 +111,10 @@ public sealed partial class PhotoRecEngine(EngineCatalog engines)
                         screen.Feed(b.AsSpan(0, n));
             }, stop.Token).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            r = new EngineResult(EngineEnd.Cancelled, 0, TimeSpan.Zero, "", 0, 0);
+        }
         finally
         {
             finished.Cancel();
