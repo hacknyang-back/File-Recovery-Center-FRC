@@ -1,0 +1,105 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Windows.Media.Imaging;
+using HackNyang.Frc.Carve;
+using HackNyang.Frc.Check;
+using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Store;
+
+namespace HackNyang.Frc.Tests;
+
+public class RescueTests
+{
+    static string Digest(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
+
+    static ScanResult Scan(byte[] data) => new StructureScan((at, dst) =>
+    {
+        int n = Math.Min(data.Length - (int)at, dst.Length);
+        data.AsSpan((int)at, n).CopyTo(dst);
+        return n;
+    }, data.Length).Run(FollowUp.Formats([FileKind.Photo]), null, default);
+
+    [Fact]
+    public void Tiff_pages_match_independent_pixels()
+    {
+        using var t = new Temp();
+        var script = Path.Combine(AppContext.BaseDirectory, "../../../../../tools/holdout.ps1");
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe")
+        {
+            CreateNoWindow = true, UseShellExecute = false,
+            ArgumentList = { "-NoProfile", "-File", Path.GetFullPath(script), "-Root", t["set"] }
+        })!;
+        Assert.True(child.WaitForExit(60000));
+        Assert.Equal(0, child.ExitCode);
+        int files = 0, pages = 0;
+        foreach (int seed in new[] { 71437, 99661 })
+        {
+            byte[] b = File.ReadAllBytes(t[$@"set\input\{seed}.img"]);
+            using var doc = JsonDocument.Parse(File.ReadAllText(t[$@"set\truth\{seed}.json"]));
+            var root = doc.RootElement;
+            Assert.Equal(root.GetProperty("sha256").GetString(), Digest(b));
+            var found = Scan(b).Shapes.Where(s => s.Ext == "tif").ToDictionary(s => s.Start);
+            foreach (var file in root.GetProperty("items").EnumerateArray())
+            {
+                int offset = file.GetProperty("runs")[0].GetProperty("offset").GetInt32();
+                Assert.True(found.Remove(offset, out var item));
+                var recovered = b[offset..(int)Assert.Single(item.Ends)];
+                if (file.GetProperty("overwritten").GetArrayLength() > 0)
+                {
+                    Assert.NotEqual(file.GetProperty("sha256").GetString(), Digest(recovered));
+                    Assert.NotEqual(CheckState.FullPassed, Checker.Content(".tif", recovered, default).State);
+                    continue;
+                }
+                Assert.Equal(file.GetProperty("sha256").GetString(), Digest(recovered));
+                using var stream = new MemoryStream(recovered);
+                var decode = new TiffBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                Assert.Equal(file.GetProperty("pages").GetArrayLength(), decode.Frames.Count);
+                foreach (var p in file.GetProperty("pages").EnumerateArray())
+                {
+                    var frame = decode.Frames[p.GetProperty("page").GetInt32() - 1];
+                    Assert.Equal(p.GetProperty("width").GetInt32(), frame.PixelWidth);
+                    Assert.Equal(p.GetProperty("height").GetInt32(), frame.PixelHeight);
+                    var pixels = new byte[frame.PixelWidth * frame.PixelHeight];
+                    frame.CopyPixels(pixels, frame.PixelWidth, 0);
+                    Assert.Equal(p.GetProperty("pixels").GetString(), Digest(pixels));
+                    pages++;
+                }
+                files++;
+            }
+            Assert.Empty(found);
+        }
+        Assert.Equal((22, 42), (files, pages));
+    }
+
+    [Fact]
+    public void Reject_cyclic_truncated_and_BigTIFF()
+    {
+        byte[] d = new byte[4096];
+        "II*\0\x08\0\0\0\x01\0\x4a\x01\x04\0\x01\0\0\0\x08"u8.CopyTo(d);
+        Assert.Empty(Scan(d).Shapes);
+        Array.Fill(d, (byte)255, 8, 120);
+        Assert.Empty(Scan(d).Shapes);
+        d[2] = 43;
+        Assert.Empty(Scan(d).Shapes);
+    }
+
+    [Fact]
+    public async Task Changed_image_same_length_and_time_cannot_resume()
+    {
+        using var t = new Temp();
+        string f = t["test.img"];
+        File.WriteAllBytes(f, Samples.Bytes(1 << 20, 3));
+        var time = File.GetLastWriteTimeUtc(f);
+        var locator = new FakeLocator(p => FakeLocator.On(0,p));
+        await using (var job = RecoveryJob.Create(Lab.Engines, locator, new FakeDevices(), t["w"], JobPlan.ForImage(f, Situation.Deleted, [FileKind.Photo])))
+            Assert.True(job.HasSource);
+        using (var edit = File.OpenWrite(f))
+        {
+            edit.Position = 456789;
+            edit.Write("changed"u8);
+        }
+        File.SetLastWriteTimeUtc(f, time);
+        await using var restored = RecoveryJob.Open(Lab.Engines, locator, new FakeDevices(), t["w"]);
+        Assert.False(restored.HasSource);
+    }
+}
