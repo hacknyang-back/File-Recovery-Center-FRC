@@ -5,7 +5,7 @@ using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Jobs;
 
-public sealed record SaveOptions(bool KeepFolders = true, bool NameByDate = true, bool SuspectFolder = true, bool OnceOnly = false);
+public sealed record SaveOptions(bool KeepFolders = true, bool NameByDate = true, bool SuspectFolder = true, bool OnceOnly = false, bool Resume = false);
 public enum SaveEnd
 {
     Completed,
@@ -15,10 +15,20 @@ public enum SaveEnd
     SourceLost
 }
 
-public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs, bool Unmarked = false);
+public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs, bool Unmarked = false)
+{
+    public bool Complete { get; init; } = true;
+    public string? Source { get; init; }
+    public long Offset { get; init; } = -1;
+}
 public sealed record SaveProgress(int Done, int Total, long Bytes, long TotalBytes, string Current, int Failed);
 public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedItem> Items, TimeSpan Took, string? Message)
 {
+    public int Requested { get; init; } = Items.Count;
+    public int Confirmed => Items.Count(i => i.Relative is not null && i.Complete);
+    public int Partial => Items.Count(i => i.Relative is not null && !i.Complete);
+    public int Remaining => Requested - Items.Count;
+    public string Totals => $"요청 {Requested:N0}개 중 사본 확인 {Confirmed:N0}개, 일부만 읽힘·내용 변경 {Partial:N0}개, 실패 {Failed:N0}개, 중복 제외 {Skipped:N0}개, 미처리 {Remaining:N0}개";
     public int Saved(Shown s) => Items.Count(i => i.Relative is not null && i.State == s);
     public int Failed => Items.Count(i => i.Problem is not null);
     public int Renamed => Items.Count(i => i.Relative is not null && i.Renamed);
@@ -72,7 +82,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var items = new List<SavedItem>();
-        var seen = new Dictionary<string, string>();
+        var seen = new Dictionary<(string, long), string>();
         SaveEnd end = SaveEnd.Completed;
         string? message = null;
         var all = new List<Candidate>();
@@ -80,7 +90,8 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             all.AddRange(ws.Store.Many(part));
         long total = all.Sum(c => c.Size), done = 0;
         // 고른 뒤에 정밀 검색이 더 정확한 것으로 바꾼 파일은 목록에 없다. 말없이 빼지 않는다.
-        foreach (long id in ids.Except(all.Select(c => c.Id)))
+        var present = all.Select(c => c.Id).ToHashSet();
+        foreach (long id in ids.Where(id => !present.Contains(id)))
             items.Add(new SavedItem(id, "(목록에서 없어진 파일)", "", 0, Shown.Unknown, null, null, null, false, false, "고른 뒤에 정밀 검색이 새로 찾은 것으로 바뀌었습니다. 목록에서 다시 골라 주세요.", null));
         int failed = items.Count;
         bool lost = false, noted = true;
@@ -121,9 +132,25 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                 break;
             }
 
-            if (o.OnceOnly && c.Sha256 is not null && c.State != CheckState.NotChecked && seen.TryGetValue(c.Sha256, out var first))
+            try
             {
-                Fail("", first);
+                var previous = SaveReceipt.Read(ws.Store, root, c.Id);
+                if (previous is not null && (!previous.Committed || o.Resume) && previous.Verify(root, cancel))
+                {
+                    if (previous.Complete && (c.Sha256 is null || previous.Hash == c.Sha256) && previous.Size == c.Size)
+                    {
+                        items.Add(previous.Item(c));
+                        seen.TryAdd((previous.Hash, previous.Size), previous.Relative);
+                        Note(() => Commit(previous));
+                        done += c.Size;
+                        continue;
+                    }
+                }
+            }
+            catch (OperationCanceledException) { end = SaveEnd.Cancelled; break; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+            {
+                Fail("지난 사본을 확인할 수 없습니다. " + e.Message);
                 continue;
             }
 
@@ -173,7 +200,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
                     continue;
                 }
 
-                if (o.OnceOnly && seen.TryGetValue(sha, out var twin))
+                if (o.OnceOnly && seen.TryGetValue((sha, got.Size), out var twin))
                 {
                     File.Delete(temp);
                     temp = null;
@@ -183,23 +210,42 @@ public sealed class Saver(Extractor extractor, Workspace ws)
 
                 // 검사 결과는 검사한 바로 그 내용에만 붙는다. 그 뒤로 달라졌으면 통과라고 하지 않는다.
                 var (state, reason) = !got.Complete ? (Shown.Suspect, "적힌 크기보다 적게 읽혔습니다.") : c.Shown == Shown.Passed && c.Sha256 != sha ? (Shown.Unknown, "검사한 뒤에 내용이 달라져 다시 확인해야 합니다.") : (c.Shown, c.Reason);
-                string rel = Publish(root, temp, want);
-                temp = null;
-                string full = Path.Combine(folder, rel);
-                bool risky = SafeNames.IsRisky(rel), unmarked = risky && !Mark(full); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
+                root.Recheck();
+                root.RequirePrivateFile(tempRel);
+                bool risky = SafeNames.IsRisky(want), unmarked = risky && !Mark(temp); // 표시를 붙이면 수정한 날짜가 오늘로 바뀌므로 날짜보다 먼저 한다
                 if (c.Modified is { } when && when.Year is > 1980 and < 2100)
                     try
                     {
-                        File.SetLastWriteTime(full, when);
+                        File.SetLastWriteTime(temp, when);
                     }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
                     {
                     }
 
-                seen.TryAdd(sha, rel);
-                Note(() => ws.Store.SetSaved(c.Id, full));
-                string planned = c.NameState == NameState.None ? Path.GetFileName(rel) : c.Name;
-                items.Add(new SavedItem(c.Id, c.Name, c.Folder, got.Size, state, reason, rel, sha, Path.GetFileName(rel) != planned, risky, null, null, unmarked));
+                bool complete = got.Complete && got.Size == c.Size && (c.Sha256 is null || c.Sha256 == sha);
+                if (!complete && got.Complete)
+                {
+                    if (state == Shown.Passed) state = Shown.Unknown;
+                    reason = "검사한 뒤에 내용이 달라져 다시 확인해야 합니다. " + c.Reason;
+                }
+                string identity;
+                using (var held = File.OpenRead(temp)) identity = SaveReceipt.FileId(held);
+                var receipt = new SaveReceipt(c.Id, want, got.Size, sha, identity, state, reason, unmarked, complete);
+                string rel = Publish(root, temp, want, name =>
+                {
+                    ws.Root.Recheck();
+                    (receipt with { Relative = name }).Write(ws.Store, root);
+                });
+                temp = null;
+                receipt = receipt with { Relative = rel };
+                if (!receipt.Verify(root, CancellationToken.None))
+                {
+                    Fail("최종 사본의 위치나 내용이 달라졌습니다. 파일을 보존하고 확인 대상으로 남겼습니다.");
+                    continue;
+                }
+                seen.TryAdd((sha, got.Size), rel);
+                Note(() => Commit(receipt));
+                items.Add(receipt.Item(c));
                 done = before + c.Size;
             }
             catch (OperationCanceledException)
@@ -242,6 +288,12 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             }
         }
 
+        void Commit(SaveReceipt receipt) => ws.Store.Transaction(() =>
+        {
+            if (receipt.Complete) ws.Store.SetSaved(receipt.Id, Path.Combine(root.Path, receipt.Relative));
+            (receipt with { Committed = true }).Write(ws.Store, root);
+        });
+
         if (lost && end == SaveEnd.Completed)
         {
             end = SaveEnd.SourceLost;
@@ -250,7 +302,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
 
         progress?.Report(new SaveProgress(items.Count, all.Count, done, total, "", failed));
         Note(() => ws.Store.Log("save", $"{end} 저장 {items.Count(x => x.Relative is not null)} 실패 {failed}"));
-        var r = new SaveResult(end, folder, items, clock.Elapsed, message);
+        var r = new SaveResult(end, folder, items, clock.Elapsed, message) { Requested = ids.Count };
         return noted || r.Items.All(i => i.Relative is null) ? r : r.WithNote(NotNoted);
     }
 
@@ -296,7 +348,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
         }
     }
 
-    static string Publish(SafeRoot root, string temp, string want)
+    static string Publish(SafeRoot root, string temp, string want, Action<string> prepare)
     {
         for (int n = 1; n < 100_000; n++)
         {
@@ -305,6 +357,7 @@ public sealed class Saver(Extractor extractor, Workspace ws)
             string full = Path.Combine(root.Path, rel);
             if (File.Exists(full) || Directory.Exists(full))
                 continue;
+            prepare(rel);
             root.Recheck();
             try
             {

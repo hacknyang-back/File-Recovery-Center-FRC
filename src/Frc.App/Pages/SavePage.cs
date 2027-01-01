@@ -19,6 +19,7 @@ public sealed class SavePage : Page
     bool? _tidy; // 결과 화면에서 고른 작업 파일 정리 방법. 화면을 다시 그려도 그대로 둔다
     string? _custom;
     string? _folder;
+    long[] _requested = [];
     long _bytes;
     (long Count, long Bytes, long Suspect, long Unknown, long Groups) _s;
     bool _large;
@@ -50,6 +51,8 @@ public sealed class SavePage : Page
         _why = Ui.Say("", 14);
         _go = Ui.Press("저장 시작", Start, "Primary").Id("StartSave");
         var col = Body(Ui.Title($"{Text.Count(_s.Count)}개 파일({Text.Size(_s.Bytes)})을 어디에 저장할까요?").At(b: 18), Ui.Head("저장 위치").At(b: 8), Ui.Card(Ui.Grid("", "* a", Ui.Col(_where, _why.At(t: 6)), Ui.Press("바꾸기", Change, name: "저장 위치 바꾸기").Id("ChangeSave").Middle().Cell(0, 1))).At(b: 18), Ui.Tick("원래 폴더 구조대로 저장", _folders, v => _folders = v).At(b: 6), Ui.Tick("이름 없는 파일은 \"촬영 날짜_카메라_번호\"로 저장", _names, v => _names = v).At(b: 6), Ui.Tick("손상 의심 파일은 별도 폴더(_손상 의심)에 모으기", _apart, v => _apart = v).At(b: 6), Ui.Tick("내용이 같은 파일은 한 번만 저장", _once, v => _once = v).At(b: 14));
+        col.Children.Insert(1, Ui.Say($"원본 ▸ {JobReport.SafeText(_job.Plan.SourceName)}   ·   사본은 아래 폴더에만 저장합니다.", 14, "Sub").At(b: 8));
+        col.Children.Add(Ui.Press("고른 사진과 문서 다시 보기", () => Shell.Go(_back), "Link").Left());
         if (_s.Suspect > 0)
             col.Children.Add(Ui.Note($"선택한 파일 중 {Text.Count(_s.Suspect)}개는 손상 의심입니다. 저장은 되지만 열리지 않거나 일부가 깨져 있을 수 있습니다.", "Suspect").At(b: 10));
         if (_job.SourceBlocked is { } why)
@@ -145,8 +148,8 @@ public sealed class SavePage : Page
         SaveResult r;
         try
         {
-            var ids = await Task.Run(() => _job.Queries.SelectedIds());
-            r = await _job.SaveAsync(_folder, ids, new SaveOptions(_folders, _names, _apart, _once), new Progress<SaveProgress>(p =>
+            var ids = _requested = await Task.Run(() => _job.Queries.SelectedIds());
+            r = await _job.SaveAsync(_folder, ids, new SaveOptions(_folders, _names, _apart, _once, Resume: true), new Progress<SaveProgress>(p =>
             {
                 bar.Value = p.TotalBytes > 0 ? (double)p.Bytes / p.TotalBytes : (double)p.Done / Math.Max(1, p.Total);
                 line.Text = $"{Text.Count(p.Done)} / {Text.Count(p.Total)}개, {Text.Size(p.Bytes)} / {Text.Size(p.TotalBytes)}{(p.Failed > 0 ? $", 저장하지 못함 {Text.Count(p.Failed)}개" : "")}";
@@ -180,6 +183,39 @@ public sealed class SavePage : Page
     internal static string Summary(SaveResult r, string? problem) => string.Join(' ', new[] { $"{Text.Count(r.Items.Count(i => i.Relative is not null))}개를 저장했습니다.", r.Failed > 0 ? $"저장하지 못한 파일이 {Text.Count(r.Failed)}개 있습니다." : null, r.Message, r.UnmarkedNote, problem is null ? null : "작업 보고서는 만들지 못했습니다." }.OfType<string>());
 
     static bool Expected(Exception e) => e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or Native.SqliteException;
+
+    async void VerifyAgain(SaveResult r)
+    {
+        if (_reporting) return;
+        _reporting = true;
+        try
+        {
+            int matched = await Task.Run(() =>
+            {
+                if (!Directory.Exists(r.Folder)) throw new IOException("저장 폴더를 찾을 수 없습니다.");
+                using var root = new SafeRoot(_job.Ws.Guard, r.Folder);
+                return r.Items.Count(i => i.Relative is not null && SaveReceipt.Read(_job.Store, root, i.Id) is { } receipt &&
+                    receipt.Hash == i.Sha256 && receipt.Relative == i.Relative && receipt.Verify(root, default));
+            });
+            Shell.Tell("저장한 결과 다시 확인", $"사본 {r.Confirmed + r.Partial}개 중 {matched}개의 위치와 바이트가 저장 기록과 같습니다. 일부만 읽힌 사본도 포함됩니다.");
+        }
+        catch (Exception e) when (Expected(e) || e is ObjectDisposedException) { Shell.Tell("재확인을 마치지 못했습니다", e.Message); }
+        finally { _reporting = false; }
+    }
+
+    void Share(SaveResult r)
+    {
+        try
+        {
+            using var root = new SafeRoot(_job.Ws.Guard, r.Folder);
+            var (file, name) = root.CreateUnique("공유용 요약.txt");
+            using (file)
+            using (var writer = new StreamWriter(file, System.Text.Encoding.UTF8))
+                writer.Write(JobReport.Share(r));
+            Shell.Tell("공유용 요약을 저장했습니다", "이름과 경로가 빠진 이 파일만 공유하세요. 개인용 HTML과 CSV에는 원래 경로가 포함됩니다.", name);
+        }
+        catch (Exception e) when (Expected(e)) { Shell.Tell("요약을 저장하지 못했습니다", e.Message); }
+    }
 
     /// <summary>보고서 오류는 저장 오류와 따로 말한다. 보고서만 실패해도 저장한 파일은 그대로 있다.</summary>
     async Task<(string? Html, string? Problem)> Report(SaveResult r)
@@ -225,6 +261,8 @@ public sealed class SavePage : Page
     {
         string title = Titles(r.End);
         var col = Body(Ui.Grid("", "* a", Ui.Title(title), Mascot.View(72).Cell(0, 1)).At(b: 10));
+        col.Children.Add(Ui.Say(r.Totals, 16, bold: true).At(b: 8));
+        col.Children.Add(Ui.Say("사본 확인은 저장한 파일을 다시 읽어 꺼낸 내용과 대조한 결과입니다. 아래는 파일 내용의 검사 결과입니다.", 14, "Sub").At(b: 8));
         var counts = Ui.Wrap();
         foreach (var s in Enum.GetValues<Shown>())
             counts.Children.Add(Ui.Badge(s, $"{Candidate.Label(s)} {Text.Count(r.Saved(s))}개", 17).At(r: 28));
@@ -251,6 +289,27 @@ public sealed class SavePage : Page
             col.Children.Add(new Expander { Header = Ui.Say("저장하지 못한 파일 보기"), Content = bad }.Named("저장하지 못한 파일 보기").At(b: 10));
         }
 
+        if (r.Confirmed + r.Partial > 0)
+            col.Children.Add(Ui.Wrap(
+                Ui.Press("저장한 결과 다시 확인", () => VerifyAgain(r)).Id("RecheckCopies"),
+                Ui.Press("공유용 요약만 저장", () => Share(r), "Link").Id("ShareCounts")));
+        if (r.Remaining + r.Failed + r.Partial > 0 && _requested.Length > 0)
+            col.Children.Add(Ui.Press("다른 위치에 아직 못 저장한 것만 저장", async () =>
+            {
+                var done = r.Items.Where(i => i.Relative is not null && i.Complete || i.SameAs is not null).Select(i => i.Id);
+                var retry = _requested.Except(done).ToArray();
+                if (retry.Length == 0) return;
+                try
+                {
+                    await Task.Run(() =>
+                    {
+                        _job.Store.Select(new Filter { SelectedOnly = true }, false, true);
+                        _job.Store.Select(retry, true);
+                    });
+                    if (ReferenceEquals(Shell.Current, this)) Shell.Go(new SavePage(Shell, _back));
+                }
+                catch (Exception e) when (Expected(e)) { Shell.Tell("다시 선택하지 못했습니다", e.Message); }
+            }).Id("RetryMissing").Left());
         // 복구한 파일은 열지 않는다. 폴더와, 복구냥이 직접 만든 보고서만 연다.
         col.Children.Add(Ui.Wrap(Ui.Press("저장한 폴더 열기", () => Open("explorer.exe", r.Folder), "Primary").Id("OpenFolder").At(r: 10), report is null ? null : Ui.Press("작업 보고서 보기", () => Open(report)).Id("OpenReport").At(r: 10), Ui.Press("더 찾기", () => Shell.Go(_back)).Id("More")).At(b: 22));
         bool drop = _tidy ?? (_job.SuggestDelete && _job.Phase == JobPhase.Idle);

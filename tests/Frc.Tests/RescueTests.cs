@@ -21,6 +21,35 @@ public class RescueTests
         Assert.NotEqual(0u, info.IndexLow | info.IndexHigh);
     }
 
+    [Fact]
+    public async Task Pending_receipt_requires_same_identity_and_bytes()
+    {
+        using var t = new Temp();
+        string image = t["disk.img"];
+        File.WriteAllBytes(image, Samples.Bytes(65536, 17));
+        using var src = SourceReader.OpenImage(image);
+        using var ws = Lab.Workspace(image, t["job"]);
+        var c = new Candidate { Name = "복구.txt", Engine = Engine.Tsk, Size = 2048, Deleted = true };
+        ws.Store.Add([(c, [new Extent(512, c.Size)])]);
+        var saver = new Saver(new Extractor(null!, src, ws), ws);
+        AuditTests.Refuse(ws.Path, "CREATE TRIGGER stop_note BEFORE UPDATE OF saved ON candidate BEGIN SELECT RAISE(FAIL, 'stop'); END");
+        var first = await saver.SaveAsync(t["out"], [c.Id], new(), null, default);
+        Assert.Equal(1, first.Confirmed);
+        Assert.NotNull(first.Message);
+        AuditTests.Refuse(ws.Path, "DROP TRIGGER stop_note");
+        var next = await saver.SaveAsync(t["out"], [c.Id], new(), null, default);
+        Assert.Equal(first.Items[0].Relative, next.Items[0].Relative);
+        Assert.Single(Directory.GetFiles(t["out"]));
+        string path = Path.Combine(t["out"], next.Items[0].Relative!);
+        var different = Samples.Bytes(2048, 24);
+        File.WriteAllBytes(path, different);
+        var last = await saver.SaveAsync(t["out"], [c.Id], new(Resume:true), null, default);
+        Assert.Equal(1, last.Confirmed);
+        Assert.NotEqual(first.Items[0].Relative, last.Items[0].Relative);
+        Assert.Equal(different, File.ReadAllBytes(path));
+        Assert.Equal(2, Directory.GetFiles(t["out"]).Length);
+    }
+
     static string Digest(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
     static ScanResult Scan(byte[] data) => new StructureScan((at, dst) =>

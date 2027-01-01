@@ -54,6 +54,12 @@ public static class JobReport
         }
     }
 
+    // Allowlist only counts and fixed text. Do not interpolate message, engine output, paths or names.
+    public static string Share(SaveResult result) =>
+        $"복구냥 {Product.Version} · 공유용 요약\r\n{result.Totals}\r\n" +
+        $"직접 확인할 사본 {result.Items.Count(i => i.Relative is not null && (!i.Complete || i.State != Shown.Passed)):N0}개\r\n" +
+        "사본 확인은 저장한 바이트의 확인입니다. 지우기 전과 같은지, 최신 판인지는 보장하지 않습니다.";
+
     internal static string Csv(SaveResult r)
     {
         // 표 계산 프로그램이 수식으로 읽는 첫 글자는 앞에 작은따옴표를 붙인다.
@@ -65,9 +71,9 @@ public static class JobReport
             return "\"" + s.Replace("\"", "\"\"") + "\"";
         }
 
-        var b = new StringBuilder("상태,원래 이름,원래 위치,크기(바이트),저장한 이름,SHA-256,설명\r\n");
+        var b = new StringBuilder("상태,원래 이름,원래 위치,크기(바이트),저장한 이름,SHA-256,설명,찾은 방법,시작 바이트,사본 대조\r\n");
         foreach (var i in r.Items)
-            b.Append(string.Join(',', C(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : Candidate.Label(i.State)), C(i.Name), C(i.Folder), i.Size.ToString(CultureInfo.InvariantCulture), C(i.Relative), C(i.Sha256), C(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason)))).Append("\r\n");
+            b.Append(string.Join(',', C(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : Candidate.Label(i.State)), C(i.Name), C(i.Folder), i.Size.ToString(CultureInfo.InvariantCulture), C(i.Relative), C(i.Sha256), C(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason)), C(i.Source), i.Offset < 0 ? "" : i.Offset.ToString(CultureInfo.InvariantCulture), C(i.Relative is null ? "" : i.Complete ? "일치" : "일부 또는 변경"))).Append("\r\n");
         return b.ToString();
     }
 
@@ -87,12 +93,15 @@ public static class JobReport
             </style></head><body><h1>복구냥 작업 보고서</h1>
             """);
         b.Append("<table>");
+        Row("저장 결과", r.Totals);
+        Row("직접 확인", "일부만 읽혔거나 내용 확인이 필요한 사본은 아래 목록에서 설명을 확인하세요.");
         Row("만든 때", now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         Row("프로그램", "복구냥 " + Product.Version);
         Row("원본", $"{p.SourceName} ({Text.Size(p.SourceLength)})");
         Row("상황", Situations.Label(p.Situation));
         Row("방식", p.Method == Method.Preserve ? "원본 보존 복구 (복사본을 만들고 복사본에서 찾음)" : p.ImagePath is not null ? "이미지 파일에서 바로 찾음" : "일반 복구 (장치를 바로 읽음)");
         Row("원본을 연 방법", "읽기 전용으로 열었습니다. Windows가 장치를 연결하면서 스스로 바꾼 내용까지 막은 것은 아닙니다.");
+        Row("이미지 SHA-256", store.Get("input_sha256"));
         Row("복사본 SHA-256", store.Get("image_sha256"));
         Row("읽지 못한 곳", store.Get("image_bad"));
         Row("다 보지 못한 정밀 검색", store.Get("deep_end") == "Running" ? "정밀 검색이 끝나지 않은 때에 만든 보고서입니다." : RecoveryJob.Unseen(store));

@@ -564,7 +564,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             try
             {
                 // 저장하는 동안 검색이 돌았으면, 그사이 새로 찾은 것을 사용자가 아직 보지 못했다
-                if (r.End == SaveEnd.Completed && r.Failed == 0 && !searching && searches == Interlocked.Read(ref _searches))
+                if (r.End == SaveEnd.Completed && r.Failed == 0 && r.Partial == 0 && !searching && searches == Interlocked.Read(ref _searches))
                     Store.Set("saved_all", "1");
             }
             catch (SqliteException)
