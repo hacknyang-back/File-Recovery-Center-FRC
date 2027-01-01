@@ -48,6 +48,9 @@ public sealed class WriteGuard(IDiskLocator locator, IDeviceCatalog devices, Sou
         Verdict v = Judge(locator.Locate(path));
         if (!v.Ok)
             return v;
+        if (source.ProtectedFiles.Any(file => string.Equals(file, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(file, v.Place.FinalPath, StringComparison.OrdinalIgnoreCase)))
+            return new(Deny.SourceFile, v.Place, "원본 이미지에는 쓸 수 없습니다. 다른 이름이나 위치를 골라 주세요.");
         if (needLargeFiles && v.Place.FileSystem is "FAT32" or "FAT")
             return v with
             {
@@ -183,7 +186,9 @@ public sealed class SafeRoot : IDisposable
 
     internal void RequirePrivateFile(string relative)
     {
-        string path = System.IO.Path.Combine(Path, relative);
+        string path = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relative));
+        if (System.IO.Path.IsPathRooted(relative) || relative.Contains(':') || !Contains(path))
+            throw new IOException("폴더를 벗어나는 경로입니다.");
         using var h = Win32.CreateFileW(path, Win32.FILE_READ_ATTRIBUTES, Win32.SHARE_READ | Win32.SHARE_WRITE | Win32.SHARE_DELETE,
             IntPtr.Zero, Win32.OPEN_EXISTING, Win32.FLAG_REPARSE, IntPtr.Zero);
         if (h.IsInvalid && Marshal.GetLastWin32Error() is 2 or 3) return;

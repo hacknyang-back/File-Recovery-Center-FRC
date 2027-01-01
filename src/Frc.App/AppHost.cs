@@ -49,6 +49,7 @@ public sealed class AppHost(EngineCatalog engines, IDiskLocator locator, IDevice
     public void Attach(RecoveryJob? job)
     {
         Job = job;
-        settings.MayWrite = job is null ? null : f => job.Ws.Guard.Check(f).Ok;
+        settings.MayWrite = f => Job is { } active ? active.Ws.Guard.Check(f).Ok :
+            Disk is null && ImagePath is null || Guard().Check(f).Ok;
     }
 }

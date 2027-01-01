@@ -62,8 +62,14 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            string t = FilePath + ".new";
-            File.WriteAllText(t, JsonSerializer.Serialize(this, Options));
+            string t = FilePath + "." + Guid.NewGuid().ToString("N") + ".new";
+            if (MayWrite?.Invoke(t) == false) return false;
+            using (var stream = new FileStream(t, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, this, Options);
+                stream.Flush(true);
+            }
+            if (MayWrite?.Invoke(FilePath) == false) return false;
             File.Move(t, FilePath, true);
             return true;
         }

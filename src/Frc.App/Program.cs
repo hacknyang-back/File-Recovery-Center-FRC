@@ -9,9 +9,16 @@ static class Program
     static int Main(string[] args)
     {
         var app = new Application();
-        var settings = Settings.Load(Settings.DefaultPath);
+        Learn.PracticeFolder? isolated = null;
+        if (args.FirstOrDefault() == "--self-test")
+        {
+            if (args.Length != 2) return 2;
+            try { isolated = new Learn.PracticeFolder(args[1]); }
+            catch (Exception) { return 2; }
+        }
+        var settings = isolated is null ? Settings.Load(Settings.DefaultPath) : new Settings();
         Look.Apply(app, settings.Theme);
-        var host = new AppHost(new EngineCatalog(Path.Combine(AppContext.BaseDirectory, "engines")), new DiskLocator(), new DeviceCatalog(), settings, Path.Combine(AppContext.BaseDirectory, "frc-reader.exe"));
+        var host = new AppHost(new EngineCatalog(Path.Combine(AppContext.BaseDirectory, "engines")), isolated is null ? new DiskLocator() : isolated, isolated is null ? new DeviceCatalog() : isolated, settings, Path.Combine(AppContext.BaseDirectory, "frc-reader.exe"));
         var shell = new Shell(host);
         app.DispatcherUnhandledException += (_, e) =>
         {

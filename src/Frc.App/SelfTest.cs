@@ -24,7 +24,8 @@ static class SelfTest
         }
 
         folder = Path.GetFullPath(folder);
-        Directory.CreateDirectory(folder);
+        using var root = new Safety.SafeRoot(new(host.Locator, host.Devices, new(null, null, [])), folder);
+        if (Directory.EnumerateFileSystemEntries(folder).Any()) return 2;
         try
         {
             shell.Left = shell.Top = -32000;
@@ -53,9 +54,9 @@ static class SelfTest
 
             Say(File.Exists(host.ReaderExe), "장치 읽기 도구가 있음");
             string image = Path.Combine(folder, "self-test.img");
-            File.Delete(image);
             var photos = Enumerable.Range(0, 4).Select(LearnPage.Photo).ToList();
             var answers = await Task.Run(() => Practice.Create(image, photos));
+            File.SetAttributes(image, FileAttributes.ReadOnly);
             byte[] before = Sha(image);
             await using (var job = RecoveryJob.Create(host.Engines, host.Locator, host.Devices, JobShelf.NewFolder(folder, "점검", DateTime.Now), JobPlan.ForImage(image, Situation.Deleted, Enum.GetValues<FileKind>())))
             {
@@ -71,19 +72,22 @@ static class SelfTest
                 Say(await job.Thumbs.GetAsync(c, 200, 0, 1, default) is not null, "미리보기");
                 var x = await job.Extractor.CopyAsync(c, Stream.Null, null, default);
                 Say(string.Equals(x.Sha256, answers.First(a => a.Name == c.Name).Sha256, StringComparison.OrdinalIgnoreCase), "꺼낸 사진이 처음 내용과 같음");
+                var saved = await job.SaveAsync(Path.Combine(folder, "사본"), [c.Id], new(Resume: true), null, default);
+                Say(saved.Confirmed == 1 && saved.Items.Single().Relative is { } rel &&
+                    Convert.ToHexStringLower(Sha(Path.Combine(saved.Folder, rel))) == x.Sha256, "저장한 사진을 다시 열어 정답과 대조");
                 int lies = job.View.Many(job.View.Ids(new Filter { DeletedOnly = true })).Count(f => f.Shown == Shown.Passed && answers.FirstOrDefault(a => a.Name == f.Name) is { } a && f.Sha256 is { } h && !h.Equals(a.Sha256, StringComparison.OrdinalIgnoreCase));
                 Say(lies == 0, $"틀린 내용에 검사 통과가 붙은 수 {lies}");
             }
 
             Say(before.AsSpan().SequenceEqual(Sha(image)), "검색 앞뒤로 이미지가 그대로임");
-            File.Delete(image);
         }
         catch (Exception e)
         {
             Say(false, e.GetType().Name + ": " + e.Message);
         }
 
-        File.WriteAllText(Path.Combine(folder, "self-test.txt"), $"복구냥 {Product.Version} 설치 점검\n{log}{(wrong == 0 ? "모두 맞음" : $"틀림 {wrong}개")}\n", new UTF8Encoding(true));
+        using var writer = new StreamWriter(root.Create("self-test.txt"), new UTF8Encoding(true));
+        writer.Write($"복구냥 {Product.Version} 설치 점검\n{log}{(wrong == 0 ? "모두 맞음" : $"틀림 {wrong}개")}\n");
         return wrong == 0 ? 0 : 1;
     }
 

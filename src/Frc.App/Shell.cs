@@ -59,6 +59,7 @@ public sealed class Shell : Window
     public Shell(AppHost host)
     {
         Host = host;
+        Host.Attach(host.Job);
         Title = "복구냥";
         Width = 1280;
         Height = 800;

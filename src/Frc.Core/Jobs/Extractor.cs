@@ -31,6 +31,7 @@ public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Wo
             return new Extracted(0, Convert.ToHexStringLower(SHA256.HashData([])), false, true);
         if (c.Stage is not null)
         {
+            ws.Root.RequirePrivateFile(c.Stage);
             await using var s = new FileStream(ws.Full(c.Stage), FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan | FileOptions.Asynchronous);
             return await PumpAsync(s.ReadAsync, c.Size, target, progress, cancel).ConfigureAwait(false);
         }
@@ -113,14 +114,17 @@ public sealed class Extractor(EngineCatalog engines, Func<SourceReader> open, Wo
     public async Task<(string Path, Extracted? Info)> StageAsync(Candidate c, IProgress<long>? progress, CancellationToken cancel)
     {
         if (c.Stage is not null && File.Exists(ws.Full(c.Stage)))
+        {
+            ws.Root.RequirePrivateFile(c.Stage);
             return (ws.Full(c.Stage), null);
+        }
         string rel = $@"stage\{c.Id / 1000:D4}\{c.Id}.dat";
+        var created = ws.Root.CreateUnique(rel);
+        rel = created.Relative;
         string full = ws.Full(rel);
-        if (File.Exists(full))
-            File.Delete(full); // 앞서 꺼내다 멈춘 찌꺼기
         Extracted info;
         bool keep = false;
-        await using (var f = ws.Root.Create(rel, 1 << 20))
+        await using (var f = created.Stream)
         {
             try
             {
