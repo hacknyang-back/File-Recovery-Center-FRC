@@ -128,8 +128,10 @@ public sealed class Sqlite : IDisposable
         }
     }
 
+    internal static long Queries;
     public T? Scalar<T>(string sql, params object?[] args)
     {
+        Interlocked.Increment(ref Queries);
         lock (_gate)
         {
             using var r = Open(sql, args);
@@ -142,6 +144,7 @@ public sealed class Sqlite : IDisposable
 
     public List<T> Query<T>(string sql, Func<Reader, T> map, params object?[] args)
     {
+        Interlocked.Increment(ref Queries);
         lock (_gate)
         {
             var list = new List<T>();

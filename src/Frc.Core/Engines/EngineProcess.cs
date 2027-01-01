@@ -58,6 +58,8 @@ public sealed record EngineResult(EngineEnd End, uint ExitCode, TimeSpan Took, s
 /// </summary>
 public static class EngineProcess
 {
+    // Process totals only. No file names, arguments, device IDs or per-job history.
+    internal static long CpuTicks, BytesIn, BytesOut, PeakBytes;
     static readonly Lock ErrorModeGate = new();
     static bool _errorModeSet;
     /// <summary>시험에서 엔진의 답을 일부러 늦출 때만 쓴다. 시작하기 전과 끝난 뒤에 한 번씩 부른다.</summary>
@@ -166,6 +168,12 @@ public static class EngineProcess
             Win32.GetExitCodeProcess(process, out uint code);
             Win32.QueryInformationJobObject(job, 8, out acc, Marshal.SizeOf<Win32.Accounting>(), IntPtr.Zero);
             bool full = Win32.QueryInformationJobObject(job, 9, out Win32.ExtendedLimit lim, Marshal.SizeOf<Win32.ExtendedLimit>(), IntPtr.Zero) && (long)lim.PeakJob >= spec.MemoryLimit * 95 / 100;
+            Interlocked.Add(ref CpuTicks, acc.User + acc.Kernel);
+            Interlocked.Add(ref BytesIn, (long)acc.Io.ReadBytes);
+            Interlocked.Add(ref BytesOut, (long)acc.Io.WriteBytes);
+            long peak;
+            while ((peak = Interlocked.Read(ref PeakBytes)) < (long)lim.PeakJob &&
+                   Interlocked.CompareExchange(ref PeakBytes, (long)lim.PeakJob, peak) != peak) { }
             if (forced == EngineEnd.Failed && readError is not null and not OperationCanceledException)
                 throw readError;
             EngineEnd end = forced ?? (code == 0 ? EngineEnd.Completed : full ? EngineEnd.OutOfMemory : code >= 0xC0000000 ? EngineEnd.Crashed : EngineEnd.Failed);
