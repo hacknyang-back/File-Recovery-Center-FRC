@@ -10,6 +10,29 @@ namespace HackNyang.Frc.Tests;
 public class FragmentTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     [EngineTheory]
+    [InlineData(151)]
+    public async Task UniqueCarvedBytes(int seed)
+    {
+        using var t = new Temp();
+        var clips = Making.Clips(Lab.Engines.Ffmpeg, t["clips"]);
+        var scene = Corpus.Make(seed, t["image"], clips);
+        await using var job = RecoveryJob.Create(Lab.Engines, new FakeLocator(p => FakeLocator.On(0, p)), new FakeDevices(),
+            t["work"], JobPlan.ForImage(scene.Image, Situation.Formatted, Enum.GetValues<FileKind>()));
+        Assert.True((await job.QuickAsync()).Done);
+        Assert.Equal(Engines.CarveEnd.Completed, (await job.DeepAsync(Enum.GetValues<FileKind>())).End);
+        var ids = job.Store.Ids(new Filter { DeletedOnly = true });
+        var seen = new Dictionary<(long, string), string>();
+        foreach (var c in job.Store.Many(ids).Where(c => c.Carved && c.Size > 0))
+        {
+            var copy = await job.Extractor.CopyAsync(c, Stream.Null, null, default);
+            var key = (c.Start, copy.Sha256);
+            var label = $"{c.Engine} {c.Name} {c.Size}";
+            Assert.True(seen.TryAdd(key, label), $"{seen[key]} + {label}");
+        }
+        Assert.NotEmpty(seen);
+    }
+
+    [EngineTheory]
     [InlineData(ForgeFs.Fat32, false)]
     [InlineData(ForgeFs.ExFat, false)]
     [InlineData(ForgeFs.Fat32, true)]
