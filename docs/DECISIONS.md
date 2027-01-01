@@ -1,5 +1,16 @@
 # 결정 기록
 
+## 2027-01-02 · Windows 0.3.0 개발 후보
+
+- [루페 0.7.0 시험 보고서](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/v0.7.0/docs/TEST_REPORT.md), [Windows 검증서](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/v0.7.0/docs/windows/VERIFICATION.md), [파일별 채점](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/v0.7.0/backend/dfc/accuracy.py), [작업 관리](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/v0.7.0/backend/dfc/jobs.py)에서 정답 항목과 고유 해시의 구분, 취소 시 부분 결과 보존, [반복 탐색](https://github.com/hacknyang-back/Data-Recovery-and-Digital-Forensics-Center-DFC/blob/v0.7.0/scripts/bench/windows_soak.py)을 가져왔다. 조사 사건이나 증거물 관리 기능은 넣지 않았다. 첫 호출과 이후 호출을 나눠 단건 조회와 일괄 조회를 비교했다.
+- [PhotoRec](https://www.cgsecurity.org/testdisk_doc/photorec.html)은 원래 경로나 이름이 사라질 수 있다. [TSK](https://www.sleuthkit.org/sleuthkit/)의 위치와 기록을 별도 근거로 유지한다. 같은 시작 위치에 더 긴 문서 기록이 있다면 짧은 앞 판을 통과 처리하지 않는다. 조각을 이름만으로 연결하지 않는다.
+- [Disk Drill의 미리보기](https://www.cleverfiles.com/data-recovery-software.html)에서 저장 전 눈으로 찾는 순서를 참고했다. 숫자 확률을 붙이지 않고 원본 크기, 작은 사진, 내용 검사와 저장 직후의 비교를 각각 설명한다.
+- [GNU ddrescue의 구간 기록](https://www.gnu.org/software/ddrescue/manual/ddrescue_manual.html)을 참고했다. 읽기 실패로 채운 0의 구간과 확인된 앞부분을 분리한다. 원본에 부담을 주는 자동 반복 읽기는 채택하지 않았다. 별도 프로그램을 설치하거나 호출하지 않는다.
+- [ExifTool 태그 자료](https://exiftool.org/TagNames/EXIF.html)와 [libtiff의 디렉터리 판독](https://libtiff.gitlab.io/libtiff/functions/TIFFReadDirectory.html)을 참고해 Classic TIFF 참조의 최댓값을 계산한다. 크기 한도와 순환 검사를 먼저 적용하며 사용하지 않은 뒤쪽 바이트를 추정해 지우지 않는다. 검증용 WIC와 탐색 코드는 독립적이다.
+- [qpdf의 검사 범위](https://qpdf.readthedocs.io/en/stable/cli.html)를 참고했다. PDF 구문이 맞아도 최신 판인지는 알 수 없다. 증분 저장의 목차와 이전 위치를 대조하고, 모호한 줄바꿈은 보존한다. qpdf를 제품에 추가하지 않았다.
+
+### 기존 결정
+
 설계서와 실제로 재 본 결과가 다르면 잰 결과를 따랐습니다. 무엇을 바꿨고 왜 그랬는지 적습니다.
 설계서는 [통합 설계서](design/01-통합설계서.md)와 [화면 설계서](design/02-화면설계서.md)입니다.
 

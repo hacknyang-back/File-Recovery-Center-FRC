@@ -4,7 +4,7 @@
   <p><strong>File Recovery Center</strong></p>
   <p>USB, SD카드, 외장하드에서 지운 파일을 되찾고, 되찾은 내용이 정말 맞는지까지 확인하는 Windows 무료 복구 프로그램</p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.2.0-1F9E8F" alt="버전 0.2.0">
+    <img src="https://img.shields.io/badge/version-0.3.0_dev-1F9E8F" alt="개발 후보 0.3.0">
     <img src="https://img.shields.io/badge/Windows-10_%2F_11-0078D4" alt="Windows 10 / 11">
     <img src="https://img.shields.io/badge/UI-WPF_.NET_10-512BD4" alt="WPF .NET 10">
     <img src="https://img.shields.io/badge/engine-The_Sleuth_Kit_4.15-1F9E8F" alt="The Sleuth Kit 4.15">
@@ -15,6 +15,18 @@
 </div>
 
 <br>
+
+## Windows 0.3.0 개발 후보
+
+**C 드라이브에서 지웠다면 이 PC의 사용을 멈추세요.** 내려받기와 설치, 실행만으로도 지운 자리에 다른 데이터가 쓰일 수 있습니다. 다른 PC에서 진행하세요. 유일한 자료이거나 장치가 자꾸 끊기면 거기서 멈추고 전문가에게 문의하세요.
+
+이 브랜치는 합성 자료로 검증하는 개발판입니다. 아래 정식판 내려받기와 과거 시험 수치는 0.2.0까지의 기록입니다. [달라진 점](CHANGELOG.md) · [첫 사용과 확인 범위](docs/RESCUE-03.md) · [개발판 측정 기록](docs/RESULTS-03.md)
+
+1. 첫 화면에서 **연습해 볼래요**를 고릅니다. 실제 장치를 고를 필요가 없습니다.
+2. 여행 연습에서 두 개의 여행.jpg를 나란히 열어 바다와 산 중 찾던 장면을 고릅니다. 이름의 근거와 읽힌 범위를 따로 확인합니다.
+3. 연습용 출력 폴더를 골라 저장한 뒤 **저장한 결과 다시 확인**을 누릅니다. 실사용에서는 원본과 다른 물리 디스크가 필요합니다.
+
+![연습 파일 두 개의 내용과 원래 위치를 비교하는 화면](docs/images/v03/pair.png)
 
 ## 설치하기 전에
 
@@ -127,7 +139,7 @@ flowchart LR
 | [src/Frc.App](src/Frc.App) | WPF 화면과 배움터 |
 | [src/Frc.Reader](src/Frc.Reader) | 관리자 권한으로 도는 유일한 부품. 장치를 읽어 보내기만 합니다. |
 | [src/Frc.Setup](src/Frc.Setup) | 설치와 제거 |
-| [tests](tests) | 자동 시험. 진짜 디스크는 쓰지 않습니다. [RealUsbTests.cs](tests/Frc.Tests/RealUsbTests.cs)만 USB를 **지우고 포맷하는** 시험이고, 어느 USB인지 환경 변수로 적어 주지 않으면 건너뜁니다. |
+| [tests](tests) | 전체 목록에는 장치 조회, 볼륨 생성과 USB를 지우는 시험도 있습니다. 개발 PC에서는 아래 합성 전용 실행기를 사용하세요. |
 | [tools](tools) | 엔진 받기, 빌드, 채점 도구 |
 
 처음 읽는다면 [WriteGuard.cs](src/Frc.Core/Safety/WriteGuard.cs)(저장 위치 보호)와 [JpegCheck.cs](src/Frc.Core/Check/JpegCheck.cs)(사진 검사)를 권합니다. 이 프로그램의 가장 중요한 두 생각이 들어 있습니다.
@@ -141,14 +153,16 @@ powershell -ExecutionPolicy Bypass -File tools\get-engines.ps1
 ```
 
 ```powershell
-dotnet test tests\Frc.Tests -c Release
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-preview.ps1
+dotnet restore tests\Frc.Tests -p:SyntheticOnly=true -m:2
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-synthetic.ps1 -Mode Suite
 ```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
-첫 줄은 엔진을 공식 주소에서 받아 해시를 확인합니다. FFmpeg의 날짜 붙은 빌드는 두 주쯤 지나면 그 주소에서 지워지므로, 그때는 이 저장소의 릴리스에 올려 둔 같은 파일을 받아 `-Ffmpeg 파일경로`를 붙이세요. 마지막 줄은 `dist` 폴더에 설치 파일을 만듭니다.
+첫 줄은 엔진을 공식 주소에서 받아 해시를 확인합니다. FFmpeg의 날짜 붙은 빌드는 두 주쯤 지나면 그 주소에서 지워지므로, 그때는 이 저장소의 릴리스에 올려 둔 같은 파일을 받아 `-Ffmpeg 파일경로`를 붙이세요. 마지막 줄은 `dist` 폴더에 설치 후보를 만듭니다. 미리보기와 패키지 빌드에는 C++ 빌드 도구와 Windows SDK가 필요합니다.
 
 ## 문서
 
