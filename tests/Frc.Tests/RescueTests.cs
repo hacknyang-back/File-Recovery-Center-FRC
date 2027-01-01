@@ -10,6 +10,25 @@ namespace HackNyang.Frc.Tests;
 
 public class RescueTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Previous_revision_warning_survives_late_pass(bool linkFirst)
+    {
+        using var t = new Temp();
+        using var db = new JobStore(t["test.db"]);
+        var longer = new Candidate { Name = "방학.pdf", Engine = Engine.Tsk, Start = 512, Size = 8192, Deleted = true };
+        var shorter = new Candidate { Name = "f123.pdf", Engine = Engine.PhotoRec, Start = 512, Size = 5230, Deleted = true };
+        db.Add([(longer, []), (shorter, [])]);
+        if (linkFirst) db.LinkByStart();
+        db.SetCheck(shorter.Id, CheckState.FullPassed, "본문을 읽었습니다.", "PDF", null, true);
+        if (!linkFirst) db.LinkByStart();
+        var result = db.Find(shorter.Id)!;
+        Assert.Equal(Shown.Unknown, result.Shown);
+        Assert.Contains("이전 판", result.Reason);
+        Assert.Contains("본문", result.Reason);
+    }
+
     [Fact]
     public void Windows_file_identity_layout()
     {
