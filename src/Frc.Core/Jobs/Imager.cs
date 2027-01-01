@@ -223,7 +223,16 @@ public static class Imager
         long keep = reserve ?? Reserve;
         string full = ws.Full(FileName);
         if (File.Exists(full))
-            File.Delete(full);
+        {
+            ws.Root.Recheck();
+            ws.Root.RequirePrivateFile(FileName);
+            if (ws.Store.Get("image_sha256") is not { } previous ||
+                !Saver.HashOnDisk(full, cancel).Equals(previous, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("이전에 남은 복사본을 확인할 수 없습니다. 새 작업 폴더에서 시작해 주세요.");
+            // Keep the previous complete copy when retrying in the same workspace.
+            File.Move(full, full + "." + Guid.NewGuid().ToString("N") + ".bak", false);
+            ws.Store.Set("image_sha256", null);
+        }
         if (WriteGuard.FreeSpace(ws.Path) is long free && free < src.Length + keep)
             return Stop(ImageEnd.OutOfSpace, $"복사본을 만들려면 {Text.Size(src.Length + keep)}가 필요하지만 {Text.Size(free)}만 남아 있습니다.");
         string? sha = null;

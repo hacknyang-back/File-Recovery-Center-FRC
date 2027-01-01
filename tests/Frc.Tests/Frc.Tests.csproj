@@ -7,6 +7,12 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup><Compile Include="..\..\src\Frc.Setup\Setup.cs" Link="Setup.cs" /></ItemGroup>
+  <PropertyGroup Condition="'$(SyntheticOnly)' == 'true'">
+    <DefineConstants>$(DefineConstants);SYNTHETIC_ONLY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SyntheticOnly)' == 'true'">
+    <Compile Remove="RealUsbTests.cs;RealVolumeTests.cs" />
+  </ItemGroup>
   <ItemGroup><Using Include="Xunit" /><Using Include="System.IO" /></ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Frc.Core\Frc.Core.csproj" />

@@ -171,9 +171,27 @@ public sealed class SafeRoot : IDisposable
     /// <summary>쓰기 직전 확인. 지금도 이 폴더가 원본이 아닌 디스크에 있는지 핸들로 다시 묻는다.</summary>
     public void Recheck()
     {
+        using var now = Pin(Path, followLink: true);
+        if (!Win32.GetFileInformationByHandle(now, out var a) || !Win32.GetFileInformationByHandle(_pin, out var b)
+            || (a.VolumeSerial, a.IndexHigh, a.IndexLow) != (b.VolumeSerial, b.IndexHigh, b.IndexLow)
+            || !string.Equals(Win32.FinalPath(now, guid: true), _final, StringComparison.OrdinalIgnoreCase))
+            throw new GuardException(new(Deny.Changed, new(PlaceKind.Unknown, [], Path, null), "저장 폴더가 바뀌었습니다. 다른 위치를 선택해 주세요."));
         Verdict v = _guard.Check(_pin);
         if (!v.Ok)
             throw new GuardException(v with { Message = "저장 위치가 바뀌어 다시 확인이 필요합니다. " + v.Message });
+    }
+
+    internal void RequirePrivateFile(string relative)
+    {
+        string path = System.IO.Path.Combine(Path, relative);
+        using var h = Win32.CreateFileW(path, Win32.FILE_READ_ATTRIBUTES, Win32.SHARE_READ | Win32.SHARE_WRITE | Win32.SHARE_DELETE,
+            IntPtr.Zero, Win32.OPEN_EXISTING, Win32.FLAG_REPARSE, IntPtr.Zero);
+        if (h.IsInvalid && Marshal.GetLastWin32Error() is 2 or 3) return;
+        if (h.IsInvalid || !Win32.GetFileInformationByHandle(h, out var info) || info.Links != 1 ||
+            (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0 ||
+            !string.Equals(Win32.FinalPath(h, guid: true), System.IO.Path.Combine(_final, relative), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("다른 파일에 연결됐거나 확인할 수 없는 경로입니다.");
+        Throw(_guard.Check(h));
     }
 
     /// <summary>루트 아래 폴더를 한 칸씩 만들고 붙잡는다. 중간에 링크가 끼어 있으면 멈춘다.</summary>
@@ -191,6 +209,7 @@ public sealed class SafeRoot : IDisposable
                 at = System.IO.Path.Combine(at, part);
                 if (_dirs.ContainsKey(at))
                     continue;
+                Recheck();
                 Directory.CreateDirectory(at);
                 var h = Pin(at, followLink: false);
                 try
@@ -296,6 +315,7 @@ public sealed class SafeRoot : IDisposable
                 _dirs.Remove(k);
             }
 
+            Recheck();
             if (Directory.Exists(full))
                 Directory.Delete(full, true);
         }

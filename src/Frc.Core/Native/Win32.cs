@@ -39,7 +39,8 @@ internal static class Win32
     [DllImport(K, CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetDiskFreeSpaceExW(string path, out long freeToCaller, out long total, out long free);
-    [StructLayout(LayoutKind.Sequential)]
+    // FILETIME consists of two DWORDs. Using 8-byte alignment shifts the file ID and link count.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
     public struct ByHandleInfo
     {
         public uint Attributes;

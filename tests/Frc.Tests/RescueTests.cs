@@ -10,6 +10,17 @@ namespace HackNyang.Frc.Tests;
 
 public class RescueTests
 {
+    [Fact]
+    public void Windows_file_identity_layout()
+    {
+        Assert.Equal(52, System.Runtime.InteropServices.Marshal.SizeOf<Native.Win32.ByHandleInfo>());
+        using var t = new Temp();
+        using var stream = File.Create(t["identity"]);
+        Assert.True(Native.Win32.GetFileInformationByHandle(stream.SafeFileHandle, out var info));
+        Assert.Equal(1u, info.Links);
+        Assert.NotEqual(0u, info.IndexLow | info.IndexHigh);
+    }
+
     static string Digest(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
     static ScanResult Scan(byte[] data) => new StructureScan((at, dst) =>

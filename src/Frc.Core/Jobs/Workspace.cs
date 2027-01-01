@@ -1,4 +1,5 @@
 using HackNyang.Frc.Engines;
+using HackNyang.Frc.Native;
 using HackNyang.Frc.Safety;
 using HackNyang.Frc.Store;
 
@@ -26,6 +27,9 @@ public sealed class Workspace : IDisposable
             Root.Folder("cache");
             Root.Folder("logs");
             EngineProcess.AllowLowIntegrity(System.IO.Path.Combine(Path, "engine"));
+            Root.Recheck();
+            foreach (string file in new[] { "job.db", "job.db-shm", "job.db-wal", "job.db-journal", "using.lock" })
+                Root.RequirePrivateFile(file);
             Store = new JobStore(System.IO.Path.Combine(Path, "job.db"));
         }
         catch
@@ -84,7 +88,12 @@ public sealed class Workspace : IDisposable
         for (string? p = full; p is not null; p = System.IO.Path.GetDirectoryName(p))
         {
             if (Directory.Exists(p))
-                return new DiskLocator().Locate(p).FinalPath is { Length: > 0 } f ? System.IO.Path.Combine(f, rest) : full;
+            {
+                using var h = Win32.CreateFileW(p, Win32.FILE_READ_ATTRIBUTES, Win32.SHARE_READ | Win32.SHARE_WRITE | Win32.SHARE_DELETE, IntPtr.Zero, Win32.OPEN_EXISTING, Win32.FLAG_BACKUP, IntPtr.Zero);
+                if (h.IsInvalid || Win32.FinalPath(h, guid: true) is not { Length: > 0 } f)
+                    throw new IOException("저장 경로를 확인할 수 없습니다.");
+                return System.IO.Path.Combine(f, rest);
+            }
             rest = System.IO.Path.Combine(System.IO.Path.GetFileName(p), rest);
         }
 

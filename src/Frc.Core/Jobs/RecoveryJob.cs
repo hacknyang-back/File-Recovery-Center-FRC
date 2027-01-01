@@ -104,6 +104,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             if (plan is not null)
             {
                 Ws.Store.Set("plan", plan.ToJson());
+                Ws.Store.Set("product_version", Product.Version);
                 Ws.Store.Set("created", DateTime.UtcNow.ToString("O"));
                 SetStatus(JobStatus.Stopped);
                 Ws.Store.Checkpoint(); // 전원이 나가도 작업 목록에서 이 작업을 알아볼 수 있게 한다
@@ -144,7 +145,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         try
         {
             if (!job.NeedsCopy)
-                job.OpenSource();
+                job.OpenSource(first: true);
             job.StartChecking();
             return job;
         }
@@ -186,17 +187,41 @@ public sealed class RecoveryJob : IAsyncDisposable
         }
     }
 
-    void OpenSource()
+    // Keep the read-only handle open across identity verification and search.
+    static SourceReader VerifiedImage(string path, string? expected, JobStore? initial = null)
+    {
+        var s = SourceReader.OpenImage(path);
+        try
+        {
+            using var stream = File.OpenRead(path);
+            string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+            if (initial is not null)
+            {
+                initial.Set("input_sha256", hash);
+                initial.Checkpoint();
+            }
+            else if (!hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("이전 기록과 같은 이미지인지 확인할 수 없어 연결하지 않았습니다.");
+            return s;
+        }
+        catch
+        {
+            s.Dispose();
+            throw;
+        }
+    }
+
+    void OpenSource(bool first = false)
     {
         if (Plan.Method == Method.Preserve)
         {
-            _source = SourceReader.OpenImage(Ws.Full(Imager.FileName));
+            _source = VerifiedImage(Ws.Full(Imager.FileName), Store.Get("image_sha256"));
             return;
         }
 
         if (Plan.ImagePath is { } image)
         {
-            var s = SourceReader.OpenImage(image);
+            var s = VerifiedImage(image, Store.Get("input_sha256"), first ? Store : null);
             if (s.Length != Plan.SourceLength || File.GetLastWriteTimeUtc(image) != Plan.ImageTime)
             {
                 s.Dispose();
@@ -207,7 +232,8 @@ public sealed class RecoveryJob : IAsyncDisposable
             return;
         }
 
-        var d = _devices.List().FirstOrDefault(d => d.Fingerprint == Plan.Fingerprint) ?? throw new IOException("아까와 다른 장치이거나 장치가 연결돼 있지 않습니다.");
+        if (_devices.List().Where(d => d.Fingerprint == Plan.Fingerprint).Take(2).ToArray() is not [var d])
+            throw new IOException("원본 장치를 하나로 구별할 수 없습니다. 연결 상태를 확인해 주세요.");
         // 다시 꽂으면 드라이브 글자가 바뀌기도 한다. 같은 장치에서 크기가 같은 드라이브가 하나뿐이면 그것이다.
         var same = d.Volumes.Where(v => v.Letter is not null && v.Size == Plan.SourceLength).ToList();
         string letter = (same.FirstOrDefault(v => v.Letter == Plan.Letter) ?? (same.Count == 1 ? same[0] : null))?.Letter ?? throw new IOException("아까 고른 드라이브를 이 장치에서 찾지 못했습니다. 처음 화면에서 새로 시작해 주세요.");
@@ -279,7 +305,7 @@ public sealed class RecoveryJob : IAsyncDisposable
             Touch();
         }), ct).ConfigureAwait(false);
         if (r.End == ImageEnd.Completed)
-            _source = SourceReader.OpenImage(Ws.Full(Imager.FileName));
+            _source = VerifiedImage(Ws.Full(Imager.FileName), Store.Get("image_sha256"));
         else if (r.End is ImageEnd.ReadErrors or ImageEnd.Disconnected)
             SetStatus(JobStatus.DeviceStopped);
         return r;

@@ -38,7 +38,7 @@ public sealed class Temp : IDisposable
 public sealed class FakeLocator(Func<string, Place> answer) : IDiskLocator
 {
     public Place Locate(string path) => answer(System.IO.Path.GetFullPath(path));
-    public Place Locate(SafeFileHandle handle) => answer(new DiskLocator().Locate(handle).FinalPath);
+    public Place Locate(SafeFileHandle handle) => answer(Safety.DiskLocator.Strip(Native.Win32.FinalPath(handle, guid: false) ?? throw new IOException()));
     public static Place On(int disk, string path = @"X:\", string fs = "NTFS") => new(PlaceKind.Physical, [disk], path, fs);
 }
 
