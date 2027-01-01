@@ -24,6 +24,9 @@ public sealed record Filter
     public bool GroupsOnly { get; init; }
     public bool SelectedOnly { get; init; }
     public bool RootOnly { get; init; }
+    public bool KeepUndated { get; init; }
+    public bool? Portrait { get; init; }
+    public int MinSeconds { get; init; }
     public bool NoDate { get; init; }
 }
 
@@ -125,6 +128,7 @@ public sealed class JobStore : IDisposable
         CREATE TABLE IF NOT EXISTS event(at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);;
         CREATE TABLE IF NOT EXISTS live(start INTEGER PRIMARY KEY, len INTEGER NOT NULL);;
         CREATE INDEX IF NOT EXISTS i_start ON candidate(start) WHERE start >= 0;;
+        CREATE INDEX IF NOT EXISTS i_name ON candidate(name COLLATE NOCASE);;
         CREATE INDEX IF NOT EXISTS i_sha ON candidate(sha256) WHERE sha256 IS NOT NULL;;
         CREATE INDEX IF NOT EXISTS i_folder ON candidate(folder);;
         CREATE INDEX IF NOT EXISTS i_grp ON candidate(grp) WHERE grp > 0;;
@@ -219,12 +223,17 @@ public sealed class JobStore : IDisposable
         _db.Run("UPDATE candidate SET grp=0 WHERE grp<>0");
         _db.Run("UPDATE candidate SET grp=(SELECT MIN(c.id) FROM candidate c WHERE c.start=candidate.start) WHERE start>=0 AND id IN (SELECT a FROM relation WHERE kind<3 UNION SELECT b FROM relation WHERE kind<3)");
     });
+    public List<Candidate> WithSameName(Candidate c) => c.NameState == NameState.None ? [] :
+        _db.Query(Columns + " WHERE name=? COLLATE NOCASE AND id<>? AND name_state<>2 ORDER BY id LIMIT 8", Read, c.Name, c.Id);
+    public List<Candidate> SameBytes(Candidate c) => c.Sha256 is not { Length: 64 } ? [] :
+        _db.Query(Columns + " WHERE sha256=? AND size=? AND id<>? ORDER BY id LIMIT 20", Read, c.Sha256, c.Size, c.Id);
+
     public List<Candidate> Related(Candidate c) => c.Group == 0 ? [] : _db.Query(Columns + " WHERE grp=? AND id<>? ORDER BY id LIMIT 20", Read, c.Group, c.Id);
     // ── 읽기 ──
     const string Columns = """
         SELECT id,engine,name,folder,kind,name_state,deleted,size,modified,taken,camera,width,height,duration,codec,start,inode,fs_offset,stage,sha256,state,reason,tool,raw,marks,grp,selected,saved,
           CASE WHEN grp>0 THEN (SELECT COUNT(*) FROM candidate g WHERE g.grp=candidate.grp) ELSE 0 END,
-          CASE WHEN sha256 IS NOT NULL THEN (SELECT COUNT(*) FROM candidate s WHERE s.sha256=candidate.sha256) ELSE 0 END
+          CASE WHEN sha256 IS NOT NULL THEN (SELECT COUNT(*) FROM candidate s WHERE s.sha256=candidate.sha256 AND s.size=candidate.size) ELSE 0 END
         FROM candidate
         """;
     static Candidate Read(Sqlite.Reader r) => new()
@@ -295,10 +304,14 @@ public sealed class JobStore : IDisposable
             And("size>=?", mn);
         if (f.MaxSize is { } mx)
             And("size<?", mx);
+        if (f.Portrait is bool portrait)
+            And(portrait ? "width>0 AND height>width" : "height>0 AND width>height");
+        if (f.MinSeconds > 0)
+            And("duration>?", f.MinSeconds);
         if (f.From is { } fr)
-            And("COALESCE(taken,modified)>=?", Unix(fr));
+            And(f.KeepUndated ? "(COALESCE(taken,modified) IS NULL OR COALESCE(taken,modified)>=?)" : "COALESCE(taken,modified)>=?", Unix(fr));
         if (f.To is { } to)
-            And("COALESCE(taken,modified)<?", Unix(to));
+            And(f.KeepUndated ? "(COALESCE(taken,modified) IS NULL OR COALESCE(taken,modified)<?)" : "COALESCE(taken,modified)<?", Unix(to));
         if (f.NamelessOnly)
             And("name_state=2");
         else if (!string.IsNullOrEmpty(f.Folder))

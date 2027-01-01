@@ -35,10 +35,12 @@ public sealed class HomePage : Page
         image.MinHeight = 112;
         image.Margin = new Thickness(0, 0, 14, 14);
         grid.Children.Add(image);
-        var stop = Ui.Col(Ui.Say("지금 그 장치에 새 파일을 저장하지 마세요.", 15, bold: true).At(b: 4), Ui.Say("지워진 자리에 새 데이터가 쓰이면 되찾을 수 없습니다. 사진을 더 찍거나 파일을 복사하지 말고, 프로그램 설치도 그 장치에는 하지 마세요."));
+        var stop = Ui.Col(Ui.Say("원본에는 아무것도 저장하지 마세요.", 15, bold: true).At(b: 4), Ui.Say("C 드라이브에서 지웠다면 이 PC 사용을 멈추고 다른 PC에서 진행하세요."));
+        var first = Ui.Wrap(Ui.Press("연습해 볼래요", () => Shell.Go(new LearnPage(Shell, "practice")), "Primary").Id("PracticeFirst").At(r: 10),
+            Ui.Press("장치가 자꾸 끊겨요", () => Shell.Tell("여기서 멈춰도 괜찮습니다", "반복해서 연결하거나 읽지 마세요. 장치가 불안정하거나 유일한 중요 자료라면 전문 복구 업체에 먼저 문의하세요.")).Id("StopAdvice"));
         var foot = Ui.Wrap(Ui.Say("파일이 깨져서 안 열리나요? 장치에서 이상한 소리가 나나요?", 14, "Sub").Middle(), Ui.Press("도움말 보기", () => Shell.Go(new HelpPage(Shell)), "Link"), Ui.Say("처음이라 연습부터 하고 싶다면", 14, "Sub").Middle().At(l: 12), Ui.Press("배움터에서 연습하기", () => Shell.Go(new LearnPage(Shell)), "Link"));
-        var head = Ui.Grid("", "* a", Ui.Col(Ui.Title(Heading).At(b: 6), Ui.Say("상황을 고르면 알맞은 방법으로 찾습니다. 원본 장치는 읽기만 합니다.", 15, "Sub")), Mascot.View(92).At(0, -10, 14, 4).Cell(0, 1));
-        Content = Ui.Scroll(Body(head.At(b: 18), grid.At(r: -14), Ui.Note(stop, "Suspect").At(t: 6, b: 14), foot));
+        var head = Ui.Grid("", "* a", Ui.Col(Ui.Title(Heading).At(b: 6), Ui.Say("Windows v0.3.0 개발 후보 · 합성 이미지로 연습하세요", 15, "Sub")), Mascot.View(92).At(0, -10, 14, 4).Cell(0, 1));
+        Content = Ui.Scroll(Body(head.At(b: 12), Ui.Note(stop, "Suspect").At(b: 12), first.At(b: 14), grid.At(r: -14), foot));
     }
 
     void OpenImage()

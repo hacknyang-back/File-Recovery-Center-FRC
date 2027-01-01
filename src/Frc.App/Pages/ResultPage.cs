@@ -47,7 +47,8 @@ public sealed class ResultPage : Page
     readonly CheckBox _suspects;
     readonly StackPanel _empty = new();
     readonly DispatcherTimer _tick, _typed;
-    readonly ComboBox _kind, _size, _date;
+    readonly ComboBox _kind, _size, _date, _shape, _duration;
+    readonly DatePicker _from = new() { Width = 144 }, _until = new() { Width = 144 };
     readonly CheckBox _deleted, _carved, _groups;
     readonly ToggleButton _asTiles, _asTable;
     View _view;
@@ -95,6 +96,12 @@ public sealed class ResultPage : Page
         _kind = Combo("종류", ["종류: 전체", .. Enum.GetValues<FileKind>().Select(Kinds.Label)]);
         _size = Combo("크기", "크기: 전체", "1MB 미만", "1MB~10MB", "10MB~100MB", "100MB~1GB", "1GB 이상");
         _date = Combo("날짜", "날짜: 전체", "최근 7일", "최근 30일", "최근 1년", "1년보다 전", "날짜 모름");
+        _shape = Combo("사진 방향", "방향 전체", "세로", "가로");
+        _duration = Combo("재생 시간", "길이 전체", "2분 초과", "10분 초과", "1시간 초과");
+        _from.Named("시작 날짜").Id("FromDay");
+        _until.Named("마지막 날짜").Id("UntilDay");
+        foreach (var picker in new[] { _from, _until })
+            picker.SelectedDateChanged += (_, _) => { if (_made) Reload(); };
         CheckBox Tick(string t, bool on) => Ui.Tick(t, on, _ =>
         {
             if (_made)
@@ -201,7 +208,13 @@ public sealed class ResultPage : Page
 
         Table.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(HeaderClick));
         _fresh = Ui.Press("", () => Reload(), "Link").Id("Fresh");
-        var filters = Ui.Wrap(_kind, _size, _date, _deleted, _carved, _groups);
+        var memory = new Expander
+        {
+            Header = Ui.Say("날짜 범위 · 방향 · 길이", 14, "Accent", true),
+            Content = Ui.Col(Ui.Wrap(_from, Ui.Say(" ~ ").Middle(), _until, _shape, _duration),
+                Ui.Say("날짜를 고르면 촬영일, 없으면 수정일을 씁니다. 날짜를 모르는 파일도 남겨 둡니다.", 13, "Sub"))
+        }.Id("MemoryFilters");
+        var filters = Ui.Wrap(_kind, _size, _date, _deleted, _carved, _groups, memory);
         var bar = Ui.Grid("", "* a", filters, Ui.Row(_asTiles, _asTable).Cell(0, 1));
         ((FrameworkElement)bar.Children[1]).VerticalAlignment = VerticalAlignment.Top;
         var mid = Ui.Grid("a a *", "*", bar, Ui.Row(_busy, _fresh).Cell(1), Ui.Grid("*", "*", Table, TilesBox, _empty).Cell(2)).At(8, 12, 8, 8);
@@ -385,9 +398,12 @@ public sealed class ResultPage : Page
             GroupsOnly = _groups.IsChecked == true,
             MinSize = s.Item1,
             MaxSize = s.Item2,
-            From = d.Item1,
-            To = d.Item2,
-            NoDate = _date.SelectedIndex == 5
+            From = _from.SelectedDate ?? (_until.SelectedDate is null ? d.Item1 : null),
+            To = _until.SelectedDate is { } last ? (last.Date == DateTime.MaxValue.Date ? null : last.AddDays(1)) : _from.SelectedDate is null ? d.Item2 : null,
+            KeepUndated = true,
+            Portrait = _shape.SelectedIndex switch { 1 => true, 2 => false, _ => null },
+            MinSeconds = _duration.SelectedIndex switch { 1 => 120, 2 => 600, 3 => 3600, _ => 0 },
+            NoDate = _date.SelectedIndex == 5 && _from.SelectedDate is null && _until.SelectedDate is null
         };
     }
 
@@ -562,7 +578,7 @@ public sealed class ResultPage : Page
         _empty.MaxWidth = 460;
         bool deep = _job.DeepTried;
         _empty.Children.Add(Mascot.View(88).At(b: 10));
-        if (total > 0 && (_node is not null || _shown is not null || _search.Text.Length > 0 || _kind.SelectedIndex + _size.SelectedIndex + _date.SelectedIndex > 0 || _groups.IsChecked == true))
+        if (total > 0 && (_node is not null || _shown is not null || _search.Text.Length > 0 || _kind.SelectedIndex + _size.SelectedIndex + _date.SelectedIndex + _shape.SelectedIndex + _duration.SelectedIndex > 0 || _from.SelectedDate is not null || _until.SelectedDate is not null || _groups.IsChecked == true))
         {
             _empty.Children.Add(Ui.Say("이 조건에 맞는 파일이 없습니다. 거르는 조건을 바꿔 보세요."));
             return;
@@ -570,6 +586,8 @@ public sealed class ResultPage : Page
 
         if (_job.Phase == JobPhase.Deep)
             _empty.Children.Add(Ui.Say("정밀 검색이 돌고 있습니다. 찾는 대로 여기에 나타납니다."));
+        else if (RecoveryJob.Unseen(_job.View) is not null || !_job.QuickDone && !deep)
+            _empty.Children.Add(Ui.Say("확인하지 못한 범위가 남았습니다. 아직 파일이 없다고 판단할 수 없습니다. 진행 화면에서 멈춘 단계를 확인하세요."));
         else if (!deep)
         {
             _empty.Children.Add(Ui.Say("빠른 검색에서는 찾지 못했습니다. 정밀 검색은 시간이 더 걸리지만 파일 내용을 직접 훑어 찾습니다.").At(b: 12));
@@ -629,6 +647,13 @@ public sealed class ResultPage : Page
         {
             bool ended = _phase == JobPhase.Deep && p == JobPhase.Idle;
             _phase = p;
+            if (ended && Rows.Count > 0)
+            {
+                _fresh.Content = "검색 결과 반영하기";
+                _fresh.Shown(true);
+                Quiet();
+                return;
+            }
             if (ended)
             {
                 Reload();

@@ -54,6 +54,10 @@ public sealed class LookPage : Page
     static string Compare(Candidate a, Candidate b)
     {
         static string One(string side, Candidate c) => $"{side}은 {(c.NameState == NameState.None ? "원래 이름이 없고" : "원래 이름이 있고")} \"{Candidate.Label(c.Shown)}\"입니다.";
+        if (a.Start != b.Start || a.Start < 0)
+            return a.Size == b.Size && a.Sha256 is { Length: 64 } && a.Sha256 == b.Sha256
+                ? "크기와 SHA-256이 같습니다. 서로 다른 위치와 이름은 그대로 남습니다."
+                : "이름이 같아도 내용은 다를 수 있습니다. 촬영일과 사진을 비교하세요.";
         return $"{(a.Size == b.Size ? "같은 자리, 같은 크기의 두 결과입니다." : "같은 자리에서 시작하는 두 결과입니다.")} {One("왼쪽", a)} {One("오른쪽", b)} 복구냥은 어느 쪽이 맞는지 정하지 않습니다. 둘 다 저장할 수 있습니다.";
     }
 
@@ -81,19 +85,22 @@ public sealed class LookPage : Page
                 return;
             }
 
-            if (c.Kind == FileKind.Video && Thumbs.Can(c))
+            if ((c.Kind == FileKind.Video || c.Extension == ".gif") && Thumbs.Can(c))
             {
-                const int Parts = 6;
+                int Parts = c.Extension == ".gif" && side < 1000 ? 1 : 6;
                 var film = new System.Windows.Controls.Primitives.UniformGrid
                 {
-                    Columns = 3
+                    Columns = Parts == 1 ? 1 : 3
                 };
                 int got = 0;
                 for (int i = 0; i < Parts && !ct.IsCancellationRequested; i++)
                 {
                     var p = await job.Thumbs.GetAsync(c, side >= 1000 ? 480 : 200, i, Parts, ct);
                     if (p is null)
+                    {
+                        if (c.Extension == ".gif") break;
                         continue;
+                    }
                     got++;
                     film.Children.Add(new Image { Source = Ui.Image(p), Margin = new Thickness(2) }.Named($"영상 장면 {got}"));
                     if (got == 1)
@@ -111,15 +118,14 @@ public sealed class LookPage : Page
                 if (ct.IsCancellationRequested)
                     return;
                 if (p is null)
-                    Words("미리 볼 수 없습니다. 내용이 깨졌거나 풀 수 없는 형식입니다.");
+                    Words(c.Extension == ".pdf" ? "문서 판독기가 없거나 보호된 문서, 128MB 초과 또는 손상된 페이지입니다." : "미리 볼 수 없습니다. 호환되는 판독기가 없거나 사진이 손상됐을 수 있습니다.");
+                else if (side < 1000)
+                {
+                    var image = new Image { Source = Ui.Image(p), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }.Named("미리보기 그림");
+                    box.Child = Ui.Grid("* a", "*", image, Ui.Say(p.Embedded ? "작은 미리보기만 읽었어요" : "축소 미리보기 · 전체 내용은 별도 확인", 12, "Sub").Cell(1));
+                }
                 else
-                    box.Child = new Image
-                    {
-                        Source = Ui.Image(p),
-                        Stretch = Stretch.Uniform,
-                        StretchDirection = StretchDirection.DownOnly,
-                        Margin = new Thickness(4)
-                    }.Named("미리보기 그림");
+                    Viewer(box, job, c, p, side, ct);
                 return;
             }
 
@@ -140,6 +146,49 @@ public sealed class LookPage : Page
             if (!ct.IsCancellationRequested)
                 Words("미리보기를 만들지 못했습니다.");
         }
+    }
+
+    static void Viewer(Border box, RecoveryJob job, Candidate c, Picture first, int side, CancellationToken ct)
+    {
+        int page = 0;
+        var image = new Image { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly }.Named("미리보기 그림");
+        var scroll = new ScrollViewer { Content = image, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var label = Ui.Say("", 13, "Sub").Middle();
+        var controls = Ui.Wrap();
+        bool zoom = false;
+        async void Load(int next, bool large)
+        {
+            if (next < 0 || next >= first.Pages || !controls.IsEnabled) return;
+            controls.IsEnabled = false;
+            try
+            {
+                var p = await job.Thumbs.GetAsync(c, large ? 4096 : side, next, 1, ct);
+                if (ct.IsCancellationRequested) return;
+                if (p is null)
+                {
+                    label.Text = $"{next+1}쪽을 읽지 못했습니다.";
+                    image.Source = null;
+                    return;
+                }
+                page = next;
+                zoom = large;
+                image.Source = Ui.Image(p);
+                image.Stretch = zoom ? Stretch.None : Stretch.Uniform;
+                scroll.HorizontalScrollBarVisibility = scroll.VerticalScrollBarVisibility = zoom ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+                scroll.ScrollToHome();
+                label.Text = (p.Embedded ? "작은 미리보기만 읽었어요 · " : "") + $"{page+1}/{p.Pages}쪽 · 표시 {p.Width} × {p.Height}";
+            }
+            finally { controls.IsEnabled = true; }
+        }
+        if (first.Pages > 1)
+        {
+            controls.Children.Add(Ui.Press("이전 쪽", () => Load(page-1, zoom)));
+            controls.Children.Add(Ui.Press("다음 쪽", () => Load(page+1, zoom)));
+        }
+        controls.Children.Add(Ui.Press("확대 / 맞춤", () => Load(page, !zoom), "Link").Id("ToggleZoom"));
+        controls.Children.Add(label);
+        box.Child = Ui.Grid("* a", "*", scroll, controls.Cell(1));
+        Load(0, false);
     }
 
     static string Range(Candidate c) => c.State switch
@@ -179,6 +228,14 @@ public sealed class LookPage : Page
             name.ToolTip = "원래 이름을 찾지 못해 복구냥이 지은 이름입니다.";
         col.Children.Add(name);
         col.Children.Add(Ui.Badge(c.Shown).At(b: 4));
+        col.Children.Add(Ui.Say(c.Shown switch
+        {
+            Shown.Passed => "내용을 끝까지 읽었어요",
+            Shown.Suspect => "손상 징후가 있어요",
+            _ => c.State is CheckState.SamplePassed or CheckState.PreviewOnly ? "일부만 확인돼요" : "확인이 더 필요해요"
+        }, 14, "Sub").At(b: 6));
+        F("이름 근거", c.NameState switch { NameState.None => "내용에서 찾아 새로 붙인 이름", NameState.Guessed => "지운 목록에서 추정", _ => "파일시스템 기록" });
+        F("시작 위치", c.Start >= 0 ? $"{c.Start:N0}바이트" : "알 수 없음");
         F("크기", Text.Size(c.Size));
         F("촬영 날짜", c.Taken?.ToString("yyyy-MM-dd HH:mm"));
         F("카메라", c.Camera is null ? null : JobReport.SafeText(c.Camera));
@@ -204,6 +261,16 @@ public sealed class LookPage : Page
         col.Children.Add(new Expander { Header = Ui.Say("왜 이렇게 판단했나요"), Content = why, IsExpanded = c.Shown != Shown.Unknown || c.Reason is not null }.Named("왜 이렇게 판단했나요").At(t: 10));
         try
         {
+            if (compare is not null)
+            {
+                var matches = job.View.WithSameName(c).Concat(job.View.SameBytes(c)).DistinctBy(x => x.Id);
+                foreach (var other in matches.Where(o => c.Group == 0 || o.Group != c.Group).Take(4))
+                {
+                    bool equal = other.Size == c.Size && c.Sha256 is { Length: 64 } && other.Sha256 == c.Sha256;
+                    col.Children.Add(Ui.Note(Ui.Col(Ui.Say((equal ? "같은 내용" : "같은 이름") + " · " + JobReport.SafeText(other.Folder + "/" + other.Name), 13),
+                        Ui.Press("나란히 비교", () => compare(other), "Link").Left())).At(t: 6));
+                }
+            }
             if (compare is not null && c.GroupSize > 1)
                 foreach (var o in job.View.Related(c).Take(3))
                 {

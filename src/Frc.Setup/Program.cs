@@ -76,7 +76,7 @@ namespace HackNyang.Frc.Setup
                 {
                     Content = $"되찾을 파일은 {drive} 드라이브에 있지 않았습니다."};
                 AutomationProperties.SetAutomationId(ok, "NotHere");
-                w.Page("복구냥을 설치합니다", [$"되찾을 파일이 {drive} 드라이브에 있었다면 여기서 멈추세요.", $"설치하면 {drive} 드라이브에 약 {mb}MB를 새로 씁니다. 지운 파일이 있던 자리에 쓰이면 그 파일은 되찾을 수 없습니다. 그럴 때는 이 PC의 사용을 멈추고, 다른 PC에 복구냥을 설치한 다음 이 디스크를 연결해 찾아 주세요.", "USB나 SD카드에서 지운 파일을 찾으려면 그대로 설치해도 됩니다."], new Control[] { ok }, ("설치", () => Again(w)), ("취소", w.Close));
+                w.Page("복구냥 개발 후보를 설치합니다", [$"되찾을 파일이 {drive} 드라이브에 있었다면 여기서 멈추세요.", $"설치하면 {drive} 드라이브에 약 {mb}MB를 새로 씁니다. 지운 파일이 있던 자리에 쓰이면 그 파일은 되찾을 수 없습니다. 그럴 때는 이 PC의 사용을 멈추고, 다른 PC에 복구냥을 설치한 다음 이 디스크를 연결해 찾아 주세요.", "이 개발 후보는 합성 이미지로 평가하세요. 유일한 자료이거나 장치가 불안정하면 반복해서 읽지 마세요."], new Control[] { ok }, ("설치", () => Again(w)), ("취소", w.Close));
                 w.Warn();
                 w.Foot($"설치할 곳: {Places.Dir}\n설치를 누르면 Windows가 관리자 권한을 묻습니다. 복구냥은 인터넷에 연결하지 않습니다.");
                 w.First!.IsEnabled = false;
