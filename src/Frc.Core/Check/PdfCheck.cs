@@ -427,7 +427,14 @@ public static class PdfCheck
             {
                 Raw = blindWhy
             };
-        return CheckResult.Pass(Tool, !work.Photo, info);
+        var previous = trailers.Where(t => t["Prev"] is not null).Select(t => t["Prev"]).ToList();
+        if (previous.Any(p => p is not { Kind: K.Int } || !xrefs.Contains(p.Num)) ||
+            starts.Count > 1 && previous.Count < starts.Count - 1)
+            return CheckResult.Unsure(Tool, "이전 판을 가리키는 연결을 확인할 수 없습니다. 열리는 이전 판일 수 있어요.", info);
+        return CheckResult.Pass(Tool, !work.Photo, info) with
+        {
+            Reason = $"문서 끝 표시까지 {lastEof:N0}바이트를 확인했습니다. 뒤쪽 공백·줄바꿈 {d.Length-lastEof}바이트가 원래 파일에 속했는지는 알 수 없습니다. 목차 {starts.Count}개를 읽었지만 열리는 이전 판일 수 있어요."
+        };
     }
 
     static void Table(Lexer x, List<(long, long)> into, byte[] d, Work work)

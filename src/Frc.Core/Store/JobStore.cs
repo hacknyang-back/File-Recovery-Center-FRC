@@ -182,7 +182,7 @@ public sealed class JobStore : IDisposable
     void Weigh(string only, params object?[] args)
     {
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine NOT IN (2,4)" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
-        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
+        _db.Run("UPDATE candidate SET state=5, shown=1, reason=? || ' ' || COALESCE(reason,'') WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&2048 AND NOT marks&128" + only, ["끝까지 읽히지만, 일부 자리를 지금 있는 다른 파일이 쓰고 있습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
         // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine NOT IN (2,4)" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);

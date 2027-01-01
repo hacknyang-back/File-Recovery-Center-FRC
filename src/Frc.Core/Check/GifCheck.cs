@@ -16,7 +16,8 @@ public static class GifCheck
             return CheckResult.Broken(Tool, "GIF 그림이 아닙니다.");
         int w = BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(6)), h = BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(8));
         int table = (d[10] & 0x80) != 0 ? 2 << (d[10] & 7) : 0, at = 13 + table * 3, frames = 0;
-        bool odd = false;
+        bool odd = false, control = false;
+        long delay = 0;
         MediaInfo info = new(w, h, Codec: "GIF");
         CheckResult Cut(string why) => frames == 0 ? CheckResult.Broken(Tool, "그림의 첫 장면을 읽을 수 없습니다. " + why) : CheckResult.Damaged(Tool, $"{PngCheck.Percent(at, d.Length)} 지점에서 오류가 발견됐습니다. {why}", info);
         while (true)
@@ -29,6 +30,13 @@ public static class GifCheck
                 break;
             if (kind == 0x21)
             {
+                if (at < d.Length && d[at] == 0xF9)
+                {
+                    if (control || d.Length - at < 7 || d[at + 1] != 4 || d[at + 6] != 0 || (d[at + 2] >> 2) > 3)
+                        return Cut("재생 순서와 지연 시간 정보가 잘못됐습니다.");
+                    control = true;
+                    delay += BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 3));
+                }
                 if (at >= d.Length || d[at++] is not (0x01 or 0xF9 or 0xFE or 0xFF) || !Skip(d, ref at))
                     return Cut("알 수 없는 조각이 있거나 도중에 끊겼습니다.");
                 continue;
@@ -36,6 +44,10 @@ public static class GifCheck
 
             if (kind != 0x2C || at + 10 > d.Length)
                 return Cut("장면이 시작돼야 할 자리에 다른 내용이 있습니다.");
+            control = false;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at)) + BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 4)) > w ||
+                BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 2)) + BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 6)) > h)
+                return Cut("장면이 그림 영역을 벗어납니다.");
             long points = (long)BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 4)) * BinaryPrimitives.ReadUInt16LittleEndian(d.AsSpan(at + 6));
             int flags = d[at + 8], colors = (flags & 0x80) != 0 ? 2 << (flags & 7) : table;
             at += 9 + ((flags & 0x80) != 0 ? colors * 3 : 0);
@@ -51,13 +63,18 @@ public static class GifCheck
             frames++;
         }
 
+        info = info with { Duration = delay / 100.0, Codec = $"GIF · {frames}장" };
+        if (control) return Cut("재생 정보 뒤에 장면이 없습니다.");
         if (frames == 0)
             return CheckResult.Broken(Tool, "그림이 하나도 들어 있지 않습니다.");
         if (odd)
             return CheckResult.Unsure(Tool, "끝까지 읽히지만 색표에 없는 색이 있습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", info);
         if (at != d.Length)
             return CheckResult.Unsure(Tool, $"그림은 끝까지 맞지만, 뒤에 모르는 내용 {Text.Size(d.Length - at)}가 더 붙어 있습니다.", info);
-        return CheckResult.Pass(Tool, false, info);
+        return CheckResult.Pass(Tool, false, info) with
+        {
+            Reason = $"전체 {frames}장의 압축 자료와 종료 표시를 읽었습니다. 기록된 지연 합계는 {delay/100.0:0.##}초입니다. 색이나 장면이 다른 내용으로 바뀌어도 구조가 맞으면 구별할 수 없습니다."
+        };
     }
 
     static bool Skip(byte[] d, ref int at)
@@ -161,6 +178,6 @@ public static class GifCheck
             }
         }
 
-        return (seen == points, top);
+        return (stopped && seen == points, top);
     }
 }
