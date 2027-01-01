@@ -18,6 +18,8 @@ switch (args.FirstOrDefault())
         return 0;
     case "score":
         return await HackNyang.Frc.Lab.Score.Run(args[1], args[2], args[3], args[4], args[5], args.ElementAtOrDefault(6) is { Length: > 0 } one ? one : null, args.ElementAtOrDefault(7), args.ElementAtOrDefault(8)); // <engines> <이미지 폴더> <정답 폴더> <작업 폴더> quick|deep [이름] [결과.json] [기준.json]
+    case "compare":
+        return await HackNyang.Frc.Lab.Bench.Compare.Run(args[1], args[2], int.Parse(args[3]), args.ElementAtOrDefault(4) == "both");
     case "bench": // 만든 이미지로만 채점한다. 장치는 조회하지 않는다.
         return await HackNyang.Frc.Lab.Bench.Arena.Run(args[1..]);
     case "ntfs": // GitHub의 일회용 Windows에서만. 가상 디스크를 만들어 붙이므로 이 PC에서는 돌지 않는다
