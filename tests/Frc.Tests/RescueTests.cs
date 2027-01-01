@@ -29,6 +29,43 @@ public class RescueTests
         Assert.Contains("본문", result.Reason);
     }
 
+    [Theory]
+    [InlineData("intact")]
+    [InlineData("bad")]
+    [InlineData("unread")]
+    [InlineData("live")]
+    public async Task Two_piece_png_requires_whole_evidence(string mode)
+    {
+        using var t = new Temp();
+        var truth = Samples.Png(106, 120, 90);
+        const int start = 1024, split = 8192, gap = 1536;
+        var data = new byte[truth.Length + start + gap + 512];
+        truth[..split].CopyTo(data, start);
+        truth[split..].CopyTo(data, start + split + gap);
+        if (mode == "bad") data[start + split + gap + 21] ^= 1;
+        File.WriteAllBytes(t["sample.img"], data);
+        File.SetAttributes(t["sample.img"], FileAttributes.ReadOnly);
+        using var src = SourceReader.OpenImage(t["sample.img"]);
+        using var ws = Lab.Workspace(src.Path, t["job"]);
+        var c = new Candidate { Name = "사진.png", Engine = Engine.Tsk, Start = start, Size = truth.Length, Deleted = true };
+        ws.Store.Add([(c, [new Extent(start, truth.Length)])]);
+        var x = new Extractor(null!, src, ws);
+        var firstTail = new Extent(start + split + gap, 1);
+        if (mode == "live") ws.Store.AddLive([firstTail]);
+        var scan = new FollowUp(src, ws, new Checker(null!, x, ws));
+        await scan.RunAsync([FileKind.Photo], null, default, mode == "unread" ? [firstTail] : []);
+        var candidates = ws.Store.Many(ws.Store.Ids(new Filter { DeletedOnly = true }));
+        Assert.Contains(candidates, row => row.Id == c.Id);
+        var valid = candidates.Where(row => row.Sha256 == Lab.Sha(truth));
+        if (mode == "intact")
+        {
+            var added = Assert.Single(valid);
+            Assert.Equal(2, ws.Store.Extents(added.Id).Count);
+            Assert.Equal(truth, await Lab.Read(x, added));
+        }
+        else Assert.Empty(valid);
+    }
+
     [Fact]
     public void Windows_file_identity_layout()
     {
