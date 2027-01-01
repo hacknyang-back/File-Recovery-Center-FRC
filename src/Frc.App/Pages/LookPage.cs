@@ -235,6 +235,8 @@ public sealed class LookPage : Page
             _ => c.State is CheckState.SamplePassed or CheckState.PreviewOnly ? "일부만 확인돼요" : "확인이 더 필요해요"
         }, 14, "Sub").At(b: 6));
         F("이름 근거", c.NameState switch { NameState.None => "내용에서 찾아 새로 붙인 이름", NameState.Guessed => "지운 목록에서 추정", _ => "파일시스템 기록" });
+        if (c.Extension == ".pdf" && c.Carved)
+            col.Children.Add(Ui.Note("열리는 이전 판일 수 있어요. 마지막 페이지와 수정 내용을 확인하세요.", "Suspect").At(b: 6));
         F("시작 위치", c.Start >= 0 ? $"{c.Start:N0}바이트" : "알 수 없음");
         F("크기", Text.Size(c.Size));
         F("촬영 날짜", c.Taken?.ToString("yyyy-MM-dd HH:mm"));
@@ -243,6 +245,8 @@ public sealed class LookPage : Page
         F("재생 시간", c.Duration > 0 ? TimeSpan.FromSeconds(c.Duration).ToString(c.Duration >= 3600 ? @"h\:mm\:ss" : @"m\:ss") : null);
         F("코덱", c.Codec);
         F("수정 날짜", row.When);
+        if (DateTime.TryParse(job.View.Get("created"), out var started))
+            F("복구 작업 시작", started.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
         F("원래 위치", row.Folder);
         F("찾은 방법", shell.Host.Settings.Expert ? row.Found : c.Carved ? "내용으로 찾음" : "이름 기록으로 찾음");
         F("저장한 곳", c.Saved is null ? null : File.Exists(c.Saved) ? c.Saved : "저장했지만 그 위치에 지금은 없습니다");

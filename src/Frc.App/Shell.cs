@@ -147,7 +147,7 @@ public sealed class Shell : Window
 
     internal void ShowTarget(string folder, bool allowed)
     {
-        _target.Text = (allowed ? "▣  사본 저장  ·  " : "⊘  저장 불가  ·  ") + folder;
+        _target.Text = (allowed ? "▣  사본 저장  ·  " : "⊘  저장 불가  ·  ") + JobReport.SafeText(folder);
         _target.ToolTip = _target.Text;
         _target.Ink(allowed ? "Accent" : "Danger");
     }
@@ -159,14 +159,15 @@ public sealed class Shell : Window
         var plan = Host.Job?.Plan;
         _protection.Visibility = now >= 3 && (plan is not null || Host.ImagePath is not null || Host.Disk is not null)
             ? Visibility.Visible : Visibility.Collapsed;
-        if (_protection.IsVisible || _protection.Visibility == Visibility.Visible)
+        if (_protection.Visibility == Visibility.Visible)
         {
-            var name = plan?.SourceName ?? Host.SourceName;
+            var name = JobReport.SafeText(plan?.SourceName ?? Host.SourceName);
             var kind = plan?.Practice == true ? "연습" : (plan?.ImagePath ?? Host.ImagePath) is not null ? "이미지" : Host.Disk?.Bus.ToString() ?? "장치";
             _source.Text = $"▤  읽기 전용  ·  {kind}  ·  {name}" +
                 (plan?.ImagePath is not null ? $"  {Text.Size(plan.SourceLength)}" : "");
             _source.ToolTip = _source.Text;
-            _target.Text = Host.Job is { } j ? $"▣  작업 폴더  ·  {j.Ws.Path}" : "▣  원본과 다른 디스크에 저장하세요";
+            _target.Text = plan?.Practice == true ? "▣  연습용 작업 폴더  ·  저장 위치는 나중에 선택합니다" :
+                Host.Job is { } j ? $"▣  작업 폴더  ·  {JobReport.SafeText(j.Ws.Path)}" : "▣  원본과 다른 디스크에 저장하세요";
             _target.Ink("Text");
             _target.ToolTip = _target.Text;
         }

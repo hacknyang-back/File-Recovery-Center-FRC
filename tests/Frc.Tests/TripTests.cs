@@ -47,7 +47,15 @@ public class TripTests
         await Ui0.Until(() => s.DialogOpen, "정답");
         Assert.Contains("이전 판", Ui0.Words(s));
         await Ui0.Click(s, "Dialog0");
+        var resultPage = (ResultPage)s.Current;
+        resultPage.Table.SelectedIndex = 0;
+        await Ui0.Until(() => Ui0.All<Image>(s).Any(i => i.IsVisible && i.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: > 100 }), "사진 미리보기");
         await Capture("trip");
+        var comparison = new LookPage(s, resultPage, pair[0], pair[1]);
+        s.Go(comparison);
+        await Ui0.Until(() => Ui0.All<Image>(s).Count(i => i.IsVisible && i.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: > 100 }) >= 2, "같은 이름 두 장");
+        await Capture("pair");
+        s.Go(resultPage);
         foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0, 2.5 })
         {
             // Layout simulation only. No change to desktop DPI, input or other windows.
