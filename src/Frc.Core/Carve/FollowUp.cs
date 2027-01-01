@@ -149,7 +149,12 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                     cancel.ThrowIfCancellationRequested();
                     if (budget < c.Size + 65536 || budget < 0) { limited = true; break; }
                     if (Free() is long free && free - c.Size < Reserve) return End(CarveEnd.OutOfSpace);
-                    if (TrySplitPng(c, live, unread, scan.Unread, ref budget, cancel)) added++;
+                    // PhotoRec may already have assembled the exact same pieces. Keep
+                    // alternatives of equal length unless their content also matches.
+                    string? previous = null;
+                    if (starts.TryGetValue(c.Start, out var existing) && existing.Size == c.Size)
+                        previous = (await Checked(existing.Id, cancel).ConfigureAwait(false))?.Sha256;
+                    if (TrySplitPng(c, live, unread, scan.Unread, ref budget, cancel, previous)) added++;
                 }
             }
             progress?.Invoke(1, added);
@@ -291,7 +296,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
     // Only a single forward gap, on an image. A matching end marker locates a
     // possible tail. Require exactly one split that verifies every CRC and row.
     bool TrySplitPng(Candidate c, List<Extent> live, IReadOnlyList<Extent> bad, IReadOnlyList<Extent> holes,
-        ref long budget, CancellationToken ct)
+        ref long budget, CancellationToken ct, string? previous)
     {
         int size = (int)c.Size;
         if (c.Start % 512 != 0 || src.Length - c.Start < size + 512) return false;
@@ -322,6 +327,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
             }
         }
         if (winner is not { } w) return false;
+        if (previous is not null && Convert.ToHexStringLower(SHA256.HashData(w.Data)) == previous) return false;
         var reason = "지운 목록의 크기와 두 조각의 PNG 확인 값, 압축 해제 결과가 맞습니다. 원래 연결은 추정입니다.";
         Store(new("png", c.Start, []), c.Start + size, w.Data, w.Check with { Reason = reason }, false, ct, w.Segments);
         return true;
