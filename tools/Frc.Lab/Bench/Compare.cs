@@ -18,7 +18,7 @@ static class Compare
         using var engines = new EngineCatalog(engineRoot);
         var clips = Making.Clips(engines.Ffmpeg, Path.Combine(root, "clips"));
         using var log = new StreamWriter(Path.Combine(root, "compare.csv")) { AutoFlush = true };
-        log.WriteLine("seed,format,whole,quick,deep,union,pass,suspect,unknown,twice,unmatched,falsepass,tiffexact,tiffpages,extra,short,missing");
+        log.WriteLine("seed,format,whole,quick,deep,union,pass,suspect,unknown,twice,unmatched,falsepass,tiffexact,tiffpages,extra,short,missing,sourceSha256");
         var gate = new Lock();
         int done = 0;
         await Parallel.ForEachAsync(Enumerable.Range(1, count), new ParallelOptions { MaxDegreeOfParallelism = 2 }, async (seed, _) =>
@@ -37,6 +37,8 @@ static class Compare
             await using (var j = RecoveryJob.Create(engines, new PathOnly(), new NoDevices(), Path.Combine(folder, "job"),
                 JobPlan.ForImage(s.Image, Situation.Formatted, Enum.GetValues<FileKind>())))
             {
+                if (s.Unread.Count > 0)
+                    j.Store.Set("image_bad", string.Join(' ', s.Unread.Select(x => $"{x.Start}+{x.Length}")));
                 var quick = await j.QuickAsync();
                 if (!quick.Done && (s.HasFs || !quick.NoFileSystem)) throw new IOException(quick.Message);
                 if (deep)
@@ -56,7 +58,7 @@ static class Compare
                     shapes = new StructureScan((at, b) => RandomAccess.Read(file.SafeFileHandle, b, at), file.Length)
                         .Run(new HashSet<string> { "tif" }, null, default).Shapes.Where(z => z.Ext == "tif").ToDictionary(z => z.Start);
                 var known = s.Files.SelectMany(f => f.Inner.Append(f.Sha)).ToHashSet();
-                var starts = s.Files.Select(f => f.Start).ToHashSet();
+                var starts = s.Files.Where(f => f.Size > 0).Select(f => f.Start).ToHashSet();
                 foreach (var ext in s.Files.Select(f => f.Ext).Union(hits.Select(h => h.C.Extension.TrimStart('.'))))
                 {
                     int total = 0, q = 0, d = 0, both = 0, pass = 0, suspect = 0, unknown = 0;
@@ -93,10 +95,10 @@ static class Compare
                         exact++;
                     }
                     var group = hits.Where(h => h.C.Extension.TrimStart('.') == ext).ToList();
-                    var twice = group.GroupBy(h => (h.C.Start, h.Hash)).Sum(g => g.Count() - 1);
-                    int lost = group.Count(h => !known.Contains(h.Hash) && !starts.Contains(h.C.Start));
+                    var twice = group.Where(h => h.C.Carved).GroupBy(h => (h.C.Start, h.Hash)).Sum(g => g.Count() - 1);
+                    int lost = group.Count(h => h.C.Carved && !known.Contains(h.Hash) && !starts.Contains(h.C.Start));
                     int lies = group.Count(h => !known.Contains(h.Hash) && h.C.Shown == Shown.Passed);
-                    lock (gate) log.WriteLine($"{seed},{ext},{total},{q},{d},{both},{pass},{suspect},{unknown},{twice},{lost},{lies},{exact},{pages},{extra},{cut},{miss}");
+                    lock (gate) log.WriteLine($"{seed},{ext},{total},{q},{d},{both},{pass},{suspect},{unknown},{twice},{lost},{lies},{exact},{pages},{extra},{cut},{miss},{before}");
                 }
             }
             if (before != Digest()) throw new IOException("source changed");
