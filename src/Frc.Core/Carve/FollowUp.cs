@@ -76,6 +76,8 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 if (ends.Count == 0)
                     continue;
                 starts.TryGetValue(s.Start, out var old);
+                if (s.Ext == "pdf" && s.Doubt && old is not null && ends.Contains(s.Start + old.Size))
+                    ws.Store.AddMarks([(old.Id, Mark.PossibleEarlierRevision)]);
                 // PDF의 끝 줄바꿈은 바이트만으로 가릴 수 없으므로 PhotoRec의 것을 믿는다. 여러 장 묶음 사진은 가장 긴 끝과 같을 때만 같은 파일이다.
                 if (old is not null && old.Runs.Count == 1 && (s.Ext == "pdf" ? ends.Contains(s.Start + old.Size) : s.Start + old.Size == ends[0]))
                 {

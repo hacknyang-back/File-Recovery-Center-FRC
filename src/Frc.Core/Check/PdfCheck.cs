@@ -429,7 +429,8 @@ public static class PdfCheck
             };
         var previous = trailers.Where(t => t["Prev"] is not null).Select(t => t["Prev"]).ToList();
         if (previous.Any(p => p is not { Kind: K.Int } || !xrefs.Contains(p.Num)) ||
-            starts.Count > 1 && previous.Count < starts.Count - 1)
+            starts.Count > 1 && (previous.Count < starts.Count - 1 ||
+              !starts.Take(starts.Count - 1).SequenceEqual(previous.Select(p => p!.Num))))
             return CheckResult.Unsure(Tool, "이전 판을 가리키는 연결을 확인할 수 없습니다. 열리는 이전 판일 수 있어요.", info);
         return CheckResult.Pass(Tool, !work.Photo, info) with
         {

@@ -188,6 +188,7 @@ public sealed class JobStore : IDisposable
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? WHERE deleted=1 AND state NOT IN (5,6) AND marks&1 AND engine NOT IN (2,4)" + only, ["지워진 자리의 일부 또는 전부를 지금 다른 파일이 쓰고 있습니다. 적어도 그 부분은 원래 내용이 아닙니다.", .. args]);
         _db.Run("UPDATE candidate SET state=5, shown=1, reason=? || ' ' || COALESCE(reason,'') WHERE state NOT IN (5,6) AND marks&1024" + only, ["장치에서 읽지 못한 자리가 들어 있습니다. 그 부분은 0으로 채워져 있어 원래 내용이 아닙니다.", .. args]);
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&2048 AND NOT marks&128" + only, ["끝까지 읽히지만, 일부 자리를 지금 있는 다른 파일이 쓰고 있습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
+        WeighRevision(only, args);
         // JPEG와 영상에는 확인 값이 없다. 다른 지운 파일과 자리를 다투고 있으면 통과라고 하지 않는다.
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? WHERE state=4 AND marks&64 AND NOT marks&128 AND engine NOT IN (2,4)" + only, ["끝까지 읽히지만, 다른 지운 파일과 같은 자리를 썼습니다. 가운데가 다른 내용일 수 있으니 열어서 확인해 주세요.", .. args]);
     }
@@ -210,6 +211,10 @@ public sealed class JobStore : IDisposable
     }
 
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
+    void WeighRevision(string only, params object?[] args) =>
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&4096" + only,
+            ["뒤쪽 문서 기록과 연결이 맞지 않습니다. 열리는 이전 판일 수 있어요.", .. args]);
+
     // ── 관련 후보 연결. 합치지 않고 이어 두기만 한다 ──
     public void LinkByStart() => _db.Transaction(() =>
     {
@@ -220,6 +225,12 @@ public sealed class JobStore : IDisposable
             FROM (SELECT start, MIN(id) AS id FROM candidate WHERE start>=0 AND size>0 GROUP BY start HAVING COUNT(*)>1 AND MAX(deleted)=1) g
             JOIN candidate a ON a.id=g.id JOIN candidate b ON b.start=g.start AND b.id>g.id AND b.size>0
             """); // 묶음의 첫 후보와만 잇는다. 모든 짝을 이으면 한 자리에 몰린 후보의 수의 제곱만큼 늘어난다
+        _db.Run("""
+            UPDATE candidate SET marks=marks|4096 WHERE engine IN (2,4) AND ext='.pdf' AND start>=0
+            AND EXISTS (SELECT 1 FROM candidate m WHERE m.start>=0 AND m.start=candidate.start
+                AND m.ext='.pdf' AND m.engine IN (1,3) AND m.size>candidate.size AND (m.marks&7)=0)
+            """);
+        WeighRevision("");
         _db.Run("UPDATE candidate SET grp=0 WHERE grp<>0");
         _db.Run("UPDATE candidate SET grp=(SELECT MIN(c.id) FROM candidate c WHERE c.start=candidate.start) WHERE start>=0 AND id IN (SELECT a FROM relation WHERE kind<3 UNION SELECT b FROM relation WHERE kind<3)");
     });

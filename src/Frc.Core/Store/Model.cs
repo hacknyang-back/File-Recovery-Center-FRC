@@ -73,7 +73,8 @@ public enum Mark
     /// <summary>장치에서 읽지 못해 0으로 채운 자리가 들어 있다.</summary>
     Unread = 1024,
     /// <summary>내용으로 찾은 파일인데, 일부 자리를 지금 있는 파일이 쓰고 있다.</summary>
-    CarvedOnLive = 2048
+    CarvedOnLive = 2048,
+    PossibleEarlierRevision = 4096
 }
 
 public readonly record struct Extent(long Start, long Length);
