@@ -8,11 +8,13 @@ $root = Split-Path $PSScriptRoot; $dist = Join-Path $root 'dist'; $app = Join-Pa
 function Invoke-Tool([string]$exe, [string[]]$with) { & $exe @with; if ($LASTEXITCODE -ne 0) { throw "$exe 실패(코드 $LASTEXITCODE)" } }
 
 if (-not $SkipPublish) {
+    & (Join-Path $PSScriptRoot 'build-preview.ps1')
     if (Test-Path $app) { Remove-Item $app -Recurse -Force -Confirm:$false }
     Invoke-Tool 'dotnet' @('publish', (Join-Path $root 'src\Frc.App'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishReadyToRun=true', '-p:DebugType=none', '-m:2', '-v', 'q', '--nologo', '-o', $app)
+    if ((Get-FileHash (Join-Path $app 'frc-preview.exe')).Hash -ne [IO.File]::ReadAllText((Join-Path $root 'out\preview\preview.sha256'))) { throw 'Preview hash mismatch' }
     # 관리자 권한으로 도는 읽기 도구는 .NET 런타임 없이 네이티브 실행 파일 하나로 낸다. 따로 낸 다음 그 파일만 옮긴다.
     $native = Join-Path $dist 'reader'; if (Test-Path $native) { Remove-Item $native -Recurse -Force -Confirm:$false }
-    Invoke-Tool 'dotnet' @('publish', (Join-Path $root 'src\Frc.Reader'), '-c', 'Release', '-r', 'win-x64', '-p:DebugType=none', '-v', 'q', '--nologo', '-o', $native)
+    Invoke-Tool 'dotnet' @('publish', (Join-Path $root 'src\Frc.Reader'), '-c', 'Release', '-r', 'win-x64', '-m:2', '-p:DebugType=none', '-v', 'q', '--nologo', '-o', $native)
     if (Test-Path (Join-Path $native 'frc-reader.dll')) { throw '읽기 도구가 네이티브로 만들어지지 않았습니다.' }
     Copy-Item (Join-Path $native 'frc-reader.exe') $app
     Get-ChildItem $app -Recurse -Filter *.pdb | Remove-Item -Force -Confirm:$false

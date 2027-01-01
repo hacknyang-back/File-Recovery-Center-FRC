@@ -6,7 +6,11 @@ using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Media;
 /// <summary>화면에 그릴 점들. 위에서 아래로, 한 점에 파랑 초록 빨강 3바이트다.</summary>
-public sealed record Picture(int Width, int Height, byte[] Bgr);
+public sealed record Picture(int Width, int Height, byte[] Bgr)
+{
+    public int Pages { get; init; } = 1;
+    public bool Embedded { get; init; }
+}
 /// <summary>
 /// 미리보기 그림. 복구한 파일은 믿을 수 없으므로 화면 프로그램이 직접 풀지 않는다.
 /// 권한을 뺀 FFmpeg 프로세스가 풀어 단순한 점 자료(BMP)로 바꾸고, 우리는 크기를 확인한 점만 읽는다.
@@ -23,6 +27,9 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
         [".jpe"] = "jpeg_pipe",
         [".png"] = "png_pipe",
         [".gif"] = "gif",
+        [".heic"] = "mov",
+        [".heif"] = "mov",
+        [".avif"] = "mov",
         [".bmp"] = "bmp_pipe",
         [".webp"] = "webp_pipe",
         [".tif"] = "tiff_pipe",
@@ -41,25 +48,26 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
         [".wmv"] = "asf",
         [".flv"] = "flv"
     };
-    readonly Dictionary<(long, int, int), (Picture? P, long Used)> _have = [];
+    readonly Dictionary<(long, int, int, int), (Picture? P, long Used)> _have = [];
     readonly SemaphoreSlim _slots = new(3, 3);
     readonly CancellationTokenSource _life = new();
     long _clock;
     int _running;
-    public static bool Can(Candidate c) => Demuxer.ContainsKey(c.Extension) && c.Size > 0 && (c.Kind == FileKind.Video || c.Size <= MaxPhoto);
+    static bool Raw(string ext) => ext is ".nef" or ".cr2" or ".dng" or ".arw" or ".pef" or ".srw" or ".nrw";
+    public static bool Can(Candidate c) => (Demuxer.ContainsKey(c.Extension) || Raw(c.Extension) || c.Extension == ".pdf" && PageRenderer.Available) && c.Size > 0 && (c.Kind == FileKind.Video || c.Size <= MaxPhoto);
     public Picture? Peek(Candidate c, int side)
     {
         lock (_have)
-            return _have.TryGetValue((c.Id, side, 0), out var h) ? h.P : null;
+            return _have.TryGetValue((c.Id, side, 0, 1), out var h) ? h.P : null;
     }
 
     /// <summary>사진 한 장이나 영상의 한 장면. 못 만들면 null이고, 그 사실만으로 파일 상태를 바꾸지 않는다.</summary>
     /// <param name = "at">영상에서 몇 번째 장면인지(0부터 parts-1).</param>
     public async Task<Picture?> GetAsync(Candidate c, int side, int at, int parts, CancellationToken cancel)
     {
-        if (!Can(c) || !job.Readable(c))
+        if (!Can(c) || !job.Readable(c) || side is < 1 or > 4096 || at < 0 || parts < 1)
             return null;
-        var key = (c.Id, side, at);
+        var key = (c.Id, side, at, parts);
         lock (_have)
             if (_have.TryGetValue(key, out var h))
             {
@@ -81,9 +89,14 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
                 lock (_have)
                 {
                     _have[key] = (p, ++_clock);
-                    if (_have.Count > KeepCount)
-                        foreach (var k in _have.OrderBy(x => x.Value.Used).Take(KeepCount / 4).Select(x => x.Key).ToList())
-                            _have.Remove(k);
+                    long used = _have.Values.Sum(x => x.P?.Bgr.LongLength ?? 0);
+                    if (_have.Count > KeepCount || used > 80L << 20)
+                        foreach (var entry in _have.OrderBy(x => x.Value.Used).ToList())
+                        {
+                            _have.Remove(entry.Key);
+                            used -= entry.Value.P?.Bgr.LongLength ?? 0;
+                            if (used <= 64L << 20 && _have.Count <= KeepCount * 3 / 4) break;
+                        }
                 }
 
                 return p;
@@ -131,6 +144,26 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
                 file = temp;
             }
 
+            if (c.Extension == ".pdf" || c.Extension is ".tif" or ".tiff" && PageRenderer.Available && c.Size <= 128L << 20)
+            {
+                if (c.Size > 128L << 20) return null;
+                var result = await PageRenderer.Render(file, c.Extension == ".pdf", at, side, dir, cancel).ConfigureAwait(false);
+                if (result is not null || c.Extension == ".pdf" || at > 0) return result;
+            }
+            bool embedded = Raw(c.Extension);
+            if (embedded)
+            {
+                // Only the explicitly referenced JPEG in IFD1, never an arbitrary signature.
+                using var raw = File.OpenRead(file);
+                byte[] head = new byte[(int)Math.Min(raw.Length, 16L << 20)];
+                await raw.ReadExactlyAsync(head, cancel).ConfigureAwait(false);
+                if (Check.Exif.Thumb(head) is not { } thumb || !head.AsSpan(thumb.At, thumb.Size).StartsWith(new byte[] { 255, 216, 255 }))
+                    return null;
+                string rel = $@"cache\{Guid.NewGuid():N}.jpg";
+                using (var jpeg = ws.Root.Create(rel)) jpeg.Write(head, thumb.At, thumb.Size);
+                if (temp is not null) File.Delete(temp);
+                file = temp = ws.Full(rel);
+            }
             var args = new List<string>
             {
                 "-nostdin",
@@ -142,10 +175,11 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
                 "-protocol_whitelist",
                 "file,pipe"
             };
-            double when = c.Duration > 0 && parts > 1 ? c.Duration * (at + 0.5) / parts : 0;
+            double when = c.Kind == FileKind.Video && c.Duration > 0 && parts > 1 ? c.Duration * (at + 0.5) / parts : 0;
             if (when > 0)
                 args.AddRange(["-ss", when.ToString("0.###", CultureInfo.InvariantCulture)]);
-            args.AddRange(["-f", Demuxer[c.Extension], "-i", file, "-map", "0:v:0", "-frames:v", "1", "-vf", $"scale=w='min({side},iw)':h='min({side},ih)':force_original_aspect_ratio=decrease", "-pix_fmt", "bgr24", "-c:v", "bmp", "-f", "image2pipe", "-"]);
+            string select = c.Extension == ".gif" && at > 0 ? $"select=eq(n\\,{at})," : "";
+            args.AddRange(["-f", embedded ? "jpeg_pipe" : Demuxer[c.Extension], "-i", file, "-map", "0:v:0", "-frames:v", "1", "-vf", $"{select}scale=w='min({side},iw)':h='min({side},ih)':force_original_aspect_ratio=decrease", "-pix_fmt", "bgr24", "-c:v", "bmp", "-f", "image2pipe", "-"]);
             using var m = new MemoryStream();
             var r = await EngineProcess.RunAsync(new EngineSpec(job.Engines.Ffmpeg, args, dir) { TimeLimit = TimeSpan.FromSeconds(40), StallLimit = TimeSpan.FromSeconds(20), MemoryLimit = 1L << 30 }, async (s, t) =>
             {
@@ -156,7 +190,8 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
                         m.Write(b, 0, n);
             }, cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
-            return Bmp(m.GetBuffer().AsSpan(0, (int)m.Length), side);
+            var picture = Bmp(m.GetBuffer().AsSpan(0, (int)m.Length), side);
+            return embedded && picture is not null ? picture with { Embedded = true } : picture;
         }
         finally
         {
@@ -229,6 +264,7 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _life.Cancel();
+        lock (_have) _have.Clear();
         for (int i = 0; i < 100 && Volatile.Read(ref _running) > 0; i++)
             await Task.Delay(100).ConfigureAwait(false);
     }

@@ -50,6 +50,25 @@ public class RescueTests
         Assert.Equal(2, Directory.GetFiles(t["out"]).Length);
     }
 
+    [Fact]
+    public async Task Isolated_page_renderer()
+    {
+        if (!Media.PageRenderer.Available) return; // development build without optional SDK
+        using var t = new Temp();
+        string f = t["disk.img"];
+        var pdf = Samples.Pdf(2);
+        File.WriteAllBytes(f, pdf);
+        var locator = new FakeLocator(p => FakeLocator.On(0, p));
+        await using var job = RecoveryJob.Create(Lab.Engines, locator, new FakeDevices(), t["w"], JobPlan.ForImage(f, Situation.Deleted, [FileKind.Document]));
+        var c = new Candidate { Name = "lesson.pdf", Kind = FileKind.Document, Size = pdf.Length, Engine = Engine.Tsk };
+        job.Store.Add([(c, [new Extent(0, c.Size)])]);
+        var image = await job.Thumbs.GetAsync(c, 380, 0, 1, default);
+        Assert.NotNull(image);
+        Assert.Equal(1, image.Pages);
+        Assert.Equal(3 * image.Width * image.Height, image.Bgr.Length);
+        Assert.Null(await job.Thumbs.GetAsync(c, 380, 1, 1, default));
+    }
+
     static string Digest(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
 
     static ScanResult Scan(byte[] data) => new StructureScan((at, dst) =>
