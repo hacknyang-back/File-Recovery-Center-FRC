@@ -30,12 +30,64 @@ public sealed class Workspace : IDisposable
             Root.Recheck();
             foreach (string file in new[] { "job.db", "job.db-shm", "job.db-wal", "job.db-journal", "using.lock" })
                 Root.RequirePrivateFile(file);
+            if (File.Exists(Full("job.db")) && (File.Exists(Full("job.db-wal")) || File.Exists(Full("job.db-shm"))))
+            {
+                WaitForHeaders(Full("job.db"), Full("job.db-wal"), Full("job.db-shm"));
+                Root.Recheck();
+                foreach (string name in new[] { "job.db", "job.db-wal", "job.db-shm", "job.db-journal", "using.lock" })
+                    Root.RequirePrivateFile(name);
+            }
             Store = new JobStore(System.IO.Path.Combine(Path, "job.db"));
         }
         catch
         {
             Root.Dispose();
             throw;
+        }
+    }
+
+    // Windows can still hold a handle or a byte-range lock after WaitForExit.
+    // Wait before opening SQLite. Never replay a SQL statement, repair, or delete a log.
+    internal static void WaitForHeaders(params string[] paths)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int delay = 20;
+        Span<byte> header = stackalloc byte[32];
+        foreach (string path in paths)
+        {
+            while (true)
+            {
+                int error;
+                using (var handle = Win32.CreateFileW(path, Win32.GENERIC_READ,
+                    Win32.SHARE_READ | Win32.SHARE_WRITE | Win32.SHARE_DELETE,
+                    IntPtr.Zero, Win32.OPEN_EXISTING, Win32.FLAG_REPARSE, IntPtr.Zero))
+                {
+                    if (handle.IsInvalid)
+                    {
+                        error = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                        if (error == 2 && path != paths[0]) break; // SQLite may close its sidecars.
+                        if (error is not (32 or 33))
+                            throw new IOException("작업 기록을 읽을 수 없습니다.", new System.ComponentModel.Win32Exception(error));
+                    }
+                    else
+                    {
+                        if (!Win32.GetFileInformationByHandle(handle, out var info) || info.Links != 1 ||
+                            (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0)
+                            throw new IOException("작업 기록이 다른 파일과 연결되어 있거나 식별할 수 없습니다.");
+                        try
+                        {
+                            RandomAccess.Read(handle, header, 0);
+                            break;
+                        }
+                        catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 33) { error = ex.HResult & 0xffff; }
+                    }
+                }
+                if (clock.ElapsedMilliseconds >= 2500)
+                    throw new IOException("작업 기록이 아직 사용 중입니다. 잠시 뒤 다시 열어 주세요. 기존 기록과 사본은 그대로 두세요.",
+                        new System.ComponentModel.Win32Exception(error));
+                Thread.Sleep(delay);
+                delay = Math.Min(160, delay * 2);
+            }
         }
     }
 

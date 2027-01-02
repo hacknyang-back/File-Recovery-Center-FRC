@@ -162,6 +162,7 @@ public sealed class RecoveryJob : IAsyncDisposable
     {
         if (!File.Exists(Path.Combine(folder, "job.db")))
             throw new IOException("작업 폴더가 아닙니다.");
+        Workspace.WaitForHeaders(Path.Combine(folder, "job.db"));
         JobPlan plan;
         using (var db = JobStore.Peek(Path.Combine(folder, "job.db"))) // 원본과 같은 디스크인지 판정하기 전이므로 고치지 않고 읽는다
             plan = JobPlan.FromJson(db.Get("plan")) ?? throw new IOException("작업 정보를 읽을 수 없습니다.");
