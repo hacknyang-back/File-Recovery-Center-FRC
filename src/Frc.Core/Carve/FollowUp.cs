@@ -84,9 +84,14 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 if (ambiguous && old is { Runs.Count: 1 } && ends.Contains(s.Start + old.Size))
                 {
                     ws.Store.AddMarks([(old.Id, Mark.PdfAmbiguousTail)]);
+                    ws.Store.ReviewPdfTail(old.Id);
                     // Keep PhotoRec's bytes and validate the other possible end independently.
                     ends.Remove(s.Start + old.Size);
                 }
+                if (s.Ext == "pdf" && !s.Doubt && !s.RepeatingTail && old is { Runs.Count: 1 } &&
+                    ends.Contains(s.Start + old.Size) && !Touches(scan.Unread, ends[^1], ends[^1] + 192) &&
+                    !Touches(unread, ends[^1], ends[^1] + 192))
+                    ws.Store.ReviewPdfTail(old.Id);
                 // With no conflicting evidence keep the original ending.
                 if (old is not null && old.Runs.Count == 1 && (s.Ext == "pdf" ? ends.Contains(s.Start + old.Size) : s.Start + old.Size == ends[0]))
                 {

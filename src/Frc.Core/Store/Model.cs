@@ -77,7 +77,9 @@ public enum Mark
     PossibleEarlierRevision = 4096,
     PdfLengthConflict = 8192,
     PdfAmbiguousTail = 16384,
-    OpaqueMetadata = 32768
+    OpaqueMetadata = 32768,
+    PdfTailPending = 65536,
+    PdfTailReviewed = 131072
 }
 
 public readonly record struct Extent(long Start, long Length);

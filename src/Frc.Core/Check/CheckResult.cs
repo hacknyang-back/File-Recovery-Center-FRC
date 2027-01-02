@@ -7,6 +7,7 @@ public sealed record MediaInfo(int Width = 0, int Height = 0, DateTime? Taken = 
 public sealed record CheckResult(CheckState State, string Reason, string Tool, bool Checksum = false, MediaInfo? Media = null, string? Raw = null)
 {
     public bool OpaqueMetadata { get; init; }
+    internal bool PdfLine { get; init; }
     public const string PassedNote = "파일 전체를 검사했고 오류가 없었습니다. 다만 지워지기 전과 완전히 같은지는 알 수 없습니다.";
     public static CheckResult Pass(string tool, bool checksum, MediaInfo? m = null) => new(CheckState.FullPassed, PassedNote, tool, checksum, m);
     public static CheckResult Damaged(string tool, string why, MediaInfo? m = null) => new(CheckState.PartlyDamaged, why, tool, false, m);

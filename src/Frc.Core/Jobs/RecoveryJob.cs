@@ -364,6 +364,7 @@ public sealed class RecoveryJob : IAsyncDisposable
         Store.Transaction(() =>
         {
             Store.Set("deep_end", "Running");
+            Store.Set("pdf_review", Follow ? "1" : null);
             Store.Set("deep_pass", null);
             Store.Set("deep_kinds", string.Join(",", kinds));
             Store.Set("deep", "정밀 검색이 끝나지 못하고 멈췄습니다. 다시 하면 처음부터 찾습니다.");

@@ -115,9 +115,11 @@ public class RescueTests
         if (directory)
             ws.Store.Add([(new Candidate { Name = "proof.pdf", Engine = Engine.Tsk, Start = 1024, Size = longer.Length, Deleted = true }, [new Extent(1024, longer.Length)])]);
         var x = new Extractor(null!, src, ws);
-        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false);
+        ws.Store.Set("pdf_review", "1");
+        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false, pdfLine: true);
         await new FollowUp(src, ws, new Checker(null!, x, ws)).RunAsync([FileKind.Document], null, default, []);
-        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false);
+        if (repeated && !directory) Assert.Contains("반복", ws.Store.Find(old.Id)!.Reason);
+        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false, pdfLine: true);
         var found = ws.Store.Many(ws.Store.Ids(new Filter { DeletedOnly = true })).Where(c => c.Carved).ToArray();
         if (!repeated || directory) Assert.Equal(Shown.Passed, Assert.Single(found).Shown);
         else

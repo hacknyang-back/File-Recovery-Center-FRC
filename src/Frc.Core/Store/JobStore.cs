@@ -157,7 +157,7 @@ public sealed class JobStore : IDisposable
     public void SetSaved(long id, string? where) => _db.Run("UPDATE candidate SET saved=? WHERE id=?", where, id);
     public void AddMarks(long id, Mark m) => _db.Run("UPDATE candidate SET marks=marks|? WHERE id=?", m, id);
     /// <summary>검사 결과를 적고, 자리 표시까지 따진 마지막 상태를 돌려준다.</summary>
-    public (CheckState State, string Reason) SetCheck(long id, CheckState s, string reason, string tool, string? raw, bool checksum)
+    public (CheckState State, string Reason) SetCheck(long id, CheckState s, string reason, string tool, string? raw, bool checksum, bool pdfLine = false)
     {
         (CheckState, string) last = (s, reason);
         _db.Transaction(() =>
@@ -171,8 +171,13 @@ public sealed class JobStore : IDisposable
             }
 
             string was = _db.Scalar<string>("SELECT reason FROM candidate WHERE id=?", id) ?? "";
-            _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=CASE WHEN ? THEN marks|128 ELSE marks&~128 END WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
+            _db.Run("UPDATE candidate SET state=?, shown=?, reason=?, tool=?, raw=?, marks=(CASE WHEN ? THEN marks|128 ELSE marks&~128 END)&~65536 WHERE id=?", s, Candidate.Of(s), reason, tool, raw, checksum, id);
             Weigh(" AND id=?", id);
+            if (pdfLine && Get("pdf_review") == "1")
+                _db.Run(@"UPDATE candidate SET marks=marks|65536, state=3, shown=2, reason=? || COALESCE(reason,'')
+                    WHERE id=? AND state=4 AND engine=2 AND ext='.pdf' AND start>=0 AND NOT marks&131072
+                    AND NOT EXISTS (SELECT 1 FROM candidate m WHERE m.start=candidate.start AND m.size=candidate.size
+                        AND m.ext='.pdf' AND m.engine IN (1,3) AND (m.marks&1031)=0)", PendingTail, id);
             if (was.IndexOf(Twin, StringComparison.Ordinal) is >= 0 and var at) // 같은 자리의 다른 후보가 있다는 말은 검사와 상관없이 남는다
                 AddReason(id, was[at..]);
             last = _db.Query("SELECT state,reason FROM candidate WHERE id=?", r => ((CheckState)r.Int(0), r.Text(1) ?? ""), id).DefaultIfEmpty(last).First();
@@ -212,6 +217,17 @@ public sealed class JobStore : IDisposable
     }
 
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
+    const string PendingTail = "PDF 끝 줄바꿈과 뒤쪽 자료를 아직 대조하지 못했습니다. ";
+    // Publish the review and release only our own provisional verdict atomically.
+    // Always reapply overlap, read error and revision warnings before committing.
+    internal void ReviewPdfTail(long id) => _db.Transaction(() =>
+    {
+        _db.Run(@"UPDATE candidate SET marks=marks|131072 WHERE id=? AND engine=2 AND ext='.pdf'", id);
+        _db.Run(@"UPDATE candidate SET state=4, shown=0, reason=substr(reason,length(?)+1), marks=marks&~65536
+            WHERE id=? AND marks&65536 AND state=3 AND substr(reason,1,length(?))=?", PendingTail, id, PendingTail, PendingTail);
+        Weigh(" AND id=?", id);
+    });
+
     internal bool HasPdfLength(long start, long shorter, long longer) =>
         _db.Scalar<long>("SELECT EXISTS(SELECT 1 FROM candidate WHERE start=? AND size IN (?,?) AND ext='.pdf' AND engine IN (1,3) AND (marks&1031)=0)", start, shorter, longer) != 0;
 

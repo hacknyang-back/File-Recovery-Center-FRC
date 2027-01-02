@@ -82,7 +82,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
         }
 
         if (r.OpaqueMetadata) ws.Store.AddMarks(c.Id, Mark.OpaqueMetadata);
-        var (state, reason) = ws.Store.SetCheck(c.Id, r.State, r.Reason, r.Tool, r.Raw, r.Checksum); // 자리 표시까지 따진 결론은 목록이 낸다
+        var (state, reason) = ws.Store.SetCheck(c.Id, r.State, r.Reason, r.Tool, r.Raw, r.Checksum, r.PdfLine); // 자리 표시까지 따진 결론은 목록이 낸다
         r = r with
         {
             State = state,
@@ -119,7 +119,13 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             return gone;
         ws.Store.SetStage(c.Id, c.Stage, info.Sha256);
         if (bytes is not null)
-            return Content(ext, bytes, cancel);
+        {
+            var result = Content(ext, bytes, cancel);
+            if (ext == ".pdf" && c.Engine == Engine.PhotoRec && result.State == CheckState.FullPassed &&
+                (bytes.AsSpan().EndsWith("%%EOF\n"u8) || bytes.AsSpan().EndsWith("%%EOF\r"u8) || bytes.AsSpan().EndsWith("%%EOF\r\n"u8)))
+                return result with { PdfLine = true };
+            return result;
+        }
         var (path, _) = await extractor.StageAsync(c, null, cancel).ConfigureAwait(false);
         using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         return ZipCheck.Run(f, ext, cancel);
