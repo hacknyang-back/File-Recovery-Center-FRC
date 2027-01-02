@@ -166,6 +166,69 @@ public class RescueTests
         Assert.Equal(CheckState.FullPassed, Checker.Content(".jpg", photo, default).State);
     }
 
+    [EngineFact]
+    public async Task Share_only_identical_decoded_images_in_one_job()
+    {
+        using var t = new Temp();
+        var a = Samples.Jpeg(17, 100, 100);
+        var b = Samples.Jpeg(18, 100, 100);
+        File.WriteAllBytes(t["photos.img"], [.. a, .. a, .. b]);
+        File.SetAttributes(t["photos.img"], FileAttributes.ReadOnly);
+        await using var job = RecoveryJob.Create(Lab.Engines, new FakeLocator(p => FakeLocator.On(0,p)),
+            new FakeDevices(), t["work"], JobPlan.ForImage(t["photos.img"], Situation.Deleted, [FileKind.Photo]));
+        var rows = Enumerable.Range(0,3).Select(i => new Candidate { Name = "same.jpg", Kind = FileKind.Photo,
+            Engine = Engine.Tsk, Start = i*a.Length, Size = i==2 ? b.Length : a.Length, Deleted = true, State = CheckState.CannotCheck }).ToList();
+        foreach (var row in rows) job.Store.Add([(row, [new Extent(row.Start, row.Size)])]);
+        var first = await job.Thumbs.GetAsync(rows[0], 90, 0, 1, default);
+        Assert.NotNull(first);
+        Assert.Same(first, await job.Thumbs.GetAsync(rows[1], 90, 0, 1, default));
+        Assert.NotSame(first, await job.Thumbs.GetAsync(rows[2], 90, 0, 1, default));
+        Assert.NotSame(first, await job.Thumbs.GetAsync(rows[1], 50, 0, 1, default));
+    }
+
+    [Theory]
+    [InlineData("intact")]
+    [InlineData("bad")]
+    [InlineData("live")]
+    [InlineData("unread")]
+    public async Task Multiple_gaps_require_verified_png_data(string mode)
+    {
+        using var t = new Temp();
+        var png = Samples.Png(83, 140, 128);
+        int[] splits = [0, 2048, 10240, 13312, png.Length];
+        int[] gaps = [0, 1024, 512, 2048];
+        var data = new byte[png.Length + 8192];
+        var runs = new List<Extent>();
+        int pos = 512;
+        for (int i = 0; i < gaps.Length; i++)
+        {
+            pos += gaps[i];
+            int length = splits[i+1] - splits[i];
+            runs.Add(new Extent(pos, length));
+            png.AsSpan(splits[i], length).CopyTo(data.AsSpan(pos));
+            pos += length;
+        }
+        if (mode == "bad") data[(int)runs[2].Start+1] ^= 1;
+        File.WriteAllBytes(t["parts.img"], data);
+        File.SetAttributes(t["parts.img"], FileAttributes.ReadOnly);
+        using var src = SourceReader.OpenImage(t["parts.img"]);
+        using var ws = Lab.Workspace(src.Path, t["work"]);
+        var row = new Candidate { Name = "parts.png", Engine = Engine.Tsk, Start = 512, Size = png.Length, Deleted = true };
+        ws.Store.Add([(row, [new Extent(512,png.Length)])]);
+        if (mode == "live") ws.Store.AddLive([runs[2]]);
+        var x = new Extractor(null!, src, ws);
+        var follow = new FollowUp(src, ws, new Checker(null!, x, ws));
+        await follow.RunAsync([FileKind.Photo], null, default, mode == "unread" ? [runs[3]] : []);
+        var added = ws.Store.Many(ws.Store.Ids(new Filter { DeletedOnly = true })).Where(c => c.Engine == Engine.Structure);
+        if (mode != "intact") Assert.Empty(added);
+        else
+        {
+            var item = Assert.Single(added);
+            Assert.Equal(runs, ws.Store.Extents(item.Id));
+            Assert.Equal(png, await Lab.Read(x, item));
+        }
+    }
+
     [Fact]
     public void Windows_file_identity_layout()
     {
