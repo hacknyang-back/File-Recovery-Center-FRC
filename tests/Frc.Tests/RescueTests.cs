@@ -90,6 +90,57 @@ public class RescueTests
         else Assert.Empty(valid);
     }
 
+    [Theory]
+    [InlineData("\n", true, false)]
+    [InlineData("\r\n", true, false)]
+    [InlineData("\n", false, false)]
+    [InlineData("\r\n", false, false)]
+    [InlineData("\n", true, true)]
+    public async Task Repeating_slack_has_two_possible_pdf_lengths(string newline, bool repeated, bool directory)
+    {
+        using var t = new Temp();
+        var body = Samples.Pdf()[..^1];
+        byte[] longer = [.. body, .. System.Text.Encoding.ASCII.GetBytes(newline)];
+        var tail = System.Text.Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat(newline + "room 15", 40)));
+        var disk = new byte[1024 + longer.Length + 512];
+        longer.CopyTo(disk, 1024);
+        if (repeated) tail.CopyTo(disk, 1024 + body.Length);
+        File.WriteAllBytes(t["pdf.img"], disk);
+        File.SetAttributes(t["pdf.img"], FileAttributes.ReadOnly);
+        using var src = SourceReader.OpenImage(t["pdf.img"]);
+        using var ws = Lab.Workspace(src.Path, t["job"]);
+        var old = new Candidate { Name = "f.pdf", Engine = Engine.PhotoRec, Start = 1024, Size = longer.Length, Deleted = true };
+        ws.Store.Add([(old, [new Extent(1024, longer.Length)])]);
+        if (directory)
+            ws.Store.Add([(new Candidate { Name = "proof.pdf", Engine = Engine.Tsk, Start = 1024, Size = longer.Length, Deleted = true }, [new Extent(1024, longer.Length)])]);
+        var x = new Extractor(null!, src, ws);
+        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false);
+        await new FollowUp(src, ws, new Checker(null!, x, ws)).RunAsync([FileKind.Document], null, default, []);
+        ws.Store.SetCheck(old.Id, CheckState.FullPassed, "PDF", "PDF", null, false);
+        var found = ws.Store.Many(ws.Store.Ids(new Filter { DeletedOnly = true })).Where(c => c.Carved).ToArray();
+        if (!repeated || directory) Assert.Equal(Shown.Passed, Assert.Single(found).Shown);
+        else
+        {
+            Assert.Equal(2, found.Length);
+            Assert.Contains(found, c => c.Id == old.Id && c.Size == longer.Length);
+            Assert.Contains(found, c => c.Sha256 == Lab.Sha(body));
+            Assert.All(found, c => Assert.NotEqual(Shown.Passed, c.Shown));
+        }
+    }
+
+    [Fact]
+    public void Used_palette_sector_wiped_inside_animation()
+    {
+        // Two 1x1 frames with different 256-entry palettes. The pixel references index 100.
+        byte[] Frame(int seed) => [44,0,0,0,0,1,0,1,0,135, .. Samples.Bytes(768,seed),8,4,0,201,4,4,0];
+        byte[] bytes = [.. "GIF89a"u8,1,0,1,0,0,0,0, .. Frame(42), .. Frame(77), 59];
+        Assert.Equal(CheckState.FullPassed, GifCheck.Run(bytes).State);
+        bytes.AsSpan(1024,512).Clear();
+        var result = GifCheck.Run(bytes);
+        Assert.NotEqual(CheckState.FullPassed, result.State);
+        Assert.Contains("색표", result.Reason);
+    }
+
     [Fact]
     public void Windows_file_identity_layout()
     {
