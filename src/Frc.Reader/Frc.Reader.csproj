@@ -14,6 +14,10 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <AssemblyTitle>복구냥 장치 읽기 도구</AssemblyTitle>
   </PropertyGroup>
-  <ItemGroup><LinkerArg Include="/DEPENDENTLOADFLAG:0x800" /></ItemGroup>
+  <ItemGroup>
+    <LinkerArg Include="/DEPENDENTLOADFLAG:0x800" />
+    <!-- Keep build times out of the PE and debug directory timestamps. -->
+    <LinkerArg Include="/Brepro" />
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="..\Frc.Core\Frc.Core.csproj" /></ItemGroup>
 </Project>
