@@ -69,11 +69,17 @@ public static class GifCheck
             int last = palette + colors * 3;
             if (blank >= palette + 12 && last - blank >= 524 &&
                 d.AsSpan(blank, 512).IndexOfAnyExcept((byte)0) < 0 &&
-                d.AsSpan(blank - 12, 12).IndexOfAnyExcept((byte)0) >= 0 &&
-                d.AsSpan(blank + 512, 12).IndexOfAnyExcept((byte)0) >= 0)
+                d.AsSpan(blank - 12, 12).IndexOfAnyExcept((byte)0) >= 0)
             {
+                int references = 0;
                 for (int k = (blank - palette + 2) / 3; k < (blank + 512 - palette) / 3; k++)
-                    if (used[k] != 0) { blankUsed = true; break; }
+                    if (used[k] != 0) references++;
+                // A zero run reaching unused padding has no right-hand boundary.
+                // Require a cut inside a colour and several distinct references to black.
+                bool bounded = d.AsSpan(blank + 512, 12).IndexOfAnyExcept((byte)0) >= 0;
+                bool padded = (blank - palette) % 3 != 0 && d[blank - 1] != 0 &&
+                    d.AsSpan(blank + 512, last - blank - 512).IndexOfAnyExcept((byte)0) < 0;
+                blankUsed |= (bounded && references > 0) || (padded && references >= 8);
             }
             frames++;
         }
