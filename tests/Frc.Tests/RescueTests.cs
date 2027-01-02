@@ -129,6 +129,35 @@ public class RescueTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interrupted_pdf_tail_review_keeps_the_saved_warning(bool line)
+    {
+        using var t = new Temp();
+        byte[] bytes = line ? Samples.Pdf() : Samples.Pdf()[..^1];
+        var disk = new byte[1024 + bytes.Length + 512];
+        bytes.CopyTo(disk, 1024);
+        File.WriteAllBytes(t["disk.img"], disk);
+        File.SetAttributes(t["disk.img"], FileAttributes.ReadOnly);
+        using var src = SourceReader.OpenImage(t["disk.img"]);
+        using var ws = Lab.Workspace(src.Path, t["job"]);
+        var c = new Candidate { Name = "f.pdf", Engine = Engine.PhotoRec, Start = 1024, Size = bytes.Length, Deleted = true };
+        ws.Store.Set("pdf_review", "1");
+        ws.Store.Add([(c, [new Extent(c.Start, c.Size)])]);
+        var x = new Extractor(null!, src, ws);
+        var checker = new Checker(null!, x, ws);
+        await checker.CheckAsync(c, true, null, default);
+        var before = ws.Store.Find(c.Id)!;
+        Assert.Equal(line ? Shown.Unknown : Shown.Passed, before.Shown);
+        var saved = await new Saver(x, ws).SaveAsync(t["out"], [c.Id], new(), null, default);
+        Assert.Equal(before.Shown, Assert.Single(saved.Items).State);
+        await new FollowUp(src, ws, checker).RunAsync([FileKind.Document], null, default, []);
+        Assert.Equal(Shown.Passed, ws.Store.Find(c.Id)!.Shown);
+        await checker.CheckAsync(c, true, null, default);
+        Assert.Equal(Shown.Passed, ws.Store.Find(c.Id)!.Shown);
+    }
+
     [EngineFact]
     public void Used_palette_loss_with_trailing_padding()
     {
