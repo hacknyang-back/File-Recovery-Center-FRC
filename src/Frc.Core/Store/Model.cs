@@ -74,7 +74,8 @@ public enum Mark
     Unread = 1024,
     /// <summary>내용으로 찾은 파일인데, 일부 자리를 지금 있는 파일이 쓰고 있다.</summary>
     CarvedOnLive = 2048,
-    PossibleEarlierRevision = 4096
+    PossibleEarlierRevision = 4096,
+    PdfLengthConflict = 8192
 }
 
 public readonly record struct Extent(long Start, long Length);

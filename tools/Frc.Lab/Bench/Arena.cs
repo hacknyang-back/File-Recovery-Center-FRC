@@ -49,8 +49,12 @@ sealed class Tally
     }
 }
 
+sealed record InputEvidence(string Label, string Scene, string ImageSha256, string TruthSha256,
+    int PdfFindable, int PdfWhole, string AfterSha256);
+
 sealed class Report
 {
+    public List<InputEvidence> Inputs { get; set; } = [];
     public string Method { get; set; } = "";
     public string Set { get; set; } = "";
     public int Images { get; set; }
@@ -136,6 +140,7 @@ static class Arena
         report.WallSeconds = Math.Round(wall, 1);
         report.PeakSelf = Process.GetCurrentProcess().PeakWorkingSet64;
         report.Notes.Sort(StringComparer.Ordinal);
+        report.Inputs.Sort((a, b) => StringComparer.Ordinal.Compare(a.Label, b.Label));
         Print(report);
         if (save is not null)
             File.WriteAllText(save, JsonSerializer.Serialize(report, Json));
@@ -208,6 +213,7 @@ static class Arena
     {
         string before = Hash(s.Image);
         var notes = new List<string>();
+        bool checksFinished;
         QuickResult q;
         CarveResult d;
         double quickSec, deepSec;
@@ -230,6 +236,8 @@ static class Arena
             await job.CheckFullyAsync(ids, null, default);
             for (int i = 0; i < 1200 && job.CheckingLeft > 0; i++)
                 await Task.Delay(50);
+            checksFinished = job.CheckingLeft == 0;
+            if (!checksFinished) notes.Add("내용 검사 대기 한도 초과");
             foreach (var c in job.Store.Many(ids).Where(c => c.Size > 0))
             {
                 using var h = new HashOnly();
@@ -238,10 +246,11 @@ static class Arena
             }
         }
 
-        bool same = Hash(s.Image) == before;
+        string after = Hash(s.Image);
+        bool same = after == before;
         if (!same)
             notes.Add("원본이 바뀜!");
-        bool whole = (q.Done || !s.HasFs && q.NoFileSystem) && d.End == CarveEnd.Completed;
+        bool whole = checksFinished && (q.Done || !s.HasFs && q.NoFileSystem) && d.End == CarveEnd.Completed;
         if (!whole)
             notes.Add($"끝까지 못 감: {q.Message} / {d.Message}");
 
@@ -294,11 +303,18 @@ static class Arena
         var liars = got.Where(g => g.C.Shown == Shown.Passed && !Known(g)).ToList();
         foreach (var g in liars)
             notes.Add($"거짓 통과: {g.C.Engine} {g.C.Folder}/{g.C.Name} {g.C.Size} 자리 {g.C.Start} (정답 {string.Join(", ", s.Files.Where(f => f.Start == g.C.Start).Select(f => $"{f.What} {f.Size} 온전 {f.Whole}"))})");
+        // Only synthetic truth and offsets go into the comparison digest, never the job path.
+        string truth = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { s.Files, s.Unread, s.HasFs })));
+        var input = new InputEvidence(label, s.Kind, before, truth,
+            s.Files.Count(f => f.Ext == "pdf" && f.Findable),
+            s.Files.Count(f => f.Ext == "pdf" && !f.Live && f.Whole && f.Size > 0), after);
         int twice = carved.GroupBy(g => (g.C.Start, g.Sha)).Sum(g => g.Count() - 1);
         if (twice > 0)
             notes.Add($"두 번 내놓음 {twice}");
         lock (gate)
         {
+            report.Inputs.Add(input);
             report.Images++;
             report.Files += s.Files.Count;
             foreach (var (into, from) in new[] { (report.Formats, formats), (report.Whats, whats) })

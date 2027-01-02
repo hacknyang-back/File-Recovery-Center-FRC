@@ -30,6 +30,30 @@ public class RescueTests
     }
 
     [Theory]
+    [InlineData(1, true, Engine.PhotoRec)]
+    [InlineData(2, false, Engine.Structure)]
+    [InlineData(0, true, Engine.Structure)]
+    [InlineData(0, false, Engine.PhotoRec)]
+    public void Pdf_boundary_warning_is_order_independent(int extra, bool linkFirst, Engine engine)
+    {
+        using var t = new Temp();
+        using var db = new JobStore(t["boundary.db"]);
+        var entry = new Candidate { Name = "file.pdf", Engine = Engine.Tsk, Start = 512, Size = 2048, Deleted = true };
+        var hit = new Candidate { Name = "hit.pdf", Engine = engine, Start = 512, Size = 2048 + extra, Deleted = true };
+        db.Add([(entry, []), (hit, [])]);
+        if (linkFirst) db.LinkByStart();
+        db.SetCheck(hit.Id, CheckState.FullPassed, "본문 확인", "PDF", null, true);
+        if (!linkFirst) db.LinkByStart();
+        var result = db.Find(hit.Id)!;
+        Assert.Equal(hit.Size, result.Size);
+        Assert.Equal(extra == 0 ? Shown.Passed : Shown.Unknown, result.Shown);
+        if (extra != 0) Assert.Contains("줄바꿈", result.Reason);
+        Assert.Contains("본문 확인", result.Reason);
+        db.LinkByStart();
+        Assert.Equal(result.Reason, db.Find(hit.Id)!.Reason);
+    }
+
+    [Theory]
     [InlineData("intact")]
     [InlineData("bad")]
     [InlineData("unread")]

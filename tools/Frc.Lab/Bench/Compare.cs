@@ -49,6 +49,7 @@ static class Compare
                 var ids = j.Store.Ids(new Filter { DeletedOnly = true });
                 await j.CheckFullyAsync(ids, null, default);
                 for (int i = 0; i < 1200 && j.CheckingLeft > 0; i++) await Task.Delay(50);
+                if (j.CheckingLeft != 0) throw new TimeoutException($"seed {seed}: 내용 검사 대기 한도 초과");
                 foreach (var c in j.Store.Many(ids).Where(c => c.Size > 0))
                     hits.Add((c, (await j.Extractor.CopyAsync(c, Stream.Null, null, default)).Sha256));
             }

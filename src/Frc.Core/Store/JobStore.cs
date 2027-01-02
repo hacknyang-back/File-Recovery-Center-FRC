@@ -211,9 +211,14 @@ public sealed class JobStore : IDisposable
     }
 
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
-    void WeighRevision(string only, params object?[] args) =>
+    void WeighRevision(string only, params object?[] args)
+    {
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&4096" + only,
             ["뒤쪽 문서 기록과 연결이 맞지 않습니다. 열리는 이전 판일 수 있어요.", .. args]);
+
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&8192" + only,
+            ["같은 위치의 PDF 크기 기록보다 1~2바이트 깁니다. 끝 줄바꿈이 원래 파일에 포함됐는지 확인할 수 없습니다.", .. args]);
+    }
 
     // ── 관련 후보 연결. 합치지 않고 이어 두기만 한다 ──
     public void LinkByStart() => _db.Transaction(() =>
@@ -229,6 +234,14 @@ public sealed class JobStore : IDisposable
             UPDATE candidate SET marks=marks|4096 WHERE engine IN (2,4) AND ext='.pdf' AND start>=0
             AND EXISTS (SELECT 1 FROM candidate m WHERE m.start>=0 AND m.start=candidate.start
                 AND m.ext='.pdf' AND m.engine IN (1,3) AND m.size>candidate.size AND (m.marks&7)=0)
+            """);
+        // A plausible EOF line ending can also be the next bytes on disk.
+        // Keep the bytes. A conflicting directory size is evidence, not a repair instruction.
+        _db.Run("""
+            UPDATE candidate SET marks=marks|8192 WHERE engine IN (2,4) AND ext='.pdf' AND start>=0
+            AND EXISTS (SELECT 1 FROM candidate m WHERE m.start>=0 AND m.start=candidate.start
+                AND m.ext='.pdf' AND m.engine IN (1,3) AND m.size>0 AND (m.marks&1031)=0
+                AND m.size BETWEEN candidate.size-2 AND candidate.size-1)
             """);
         WeighRevision("");
         _db.Run("UPDATE candidate SET grp=0 WHERE grp<>0");
