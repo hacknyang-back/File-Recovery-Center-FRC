@@ -142,6 +142,31 @@ public class RescueTests
     }
 
     [Fact]
+    public async Task Opaque_jpeg_application_data_does_not_get_a_whole_file_label()
+    {
+        using var t = new Temp();
+        byte[] photo = Samples.Jpeg(17);
+        byte[] data = [255,216,255,228,8,2, .. Samples.Bytes(2048,13), .. photo[2..]];
+        Samples.Bytes(512,14).CopyTo(data,512);
+        File.WriteAllBytes(t["photo.img"], data);
+        File.SetAttributes(t["photo.img"], FileAttributes.ReadOnly);
+        using var src = SourceReader.OpenImage(t["photo.img"]);
+        using var ws = Lab.Workspace(src.Path, t["job"]);
+        var c = new Candidate { Name = "여행.jpg", Engine = Engine.Tsk, Size = data.Length, Start = 0, Deleted = true };
+        ws.Store.Add([(c, [new Extent(0, data.Length)])]);
+        var x = new Extractor(null!, src, ws);
+        var check = await new Checker(null!, x, ws).CheckAsync(c, true, null, default);
+        var saved = ws.Store.Find(c.Id)!;
+        Assert.Contains("제조사", check.Reason);
+        Assert.Equal(CheckState.FullPassed, check.State);
+        Assert.Equal("사진만 판독", saved.DisplayLabel);
+        var result = await new Saver(x, ws).SaveAsync(t["out"], [c.Id], new(), null, default);
+        Assert.Equal("사진만 판독", Assert.Single(result.Items).DisplayLabel);
+        Assert.Equal(1, result.Confirmed);
+        Assert.Equal(CheckState.FullPassed, Checker.Content(".jpg", photo, default).State);
+    }
+
+    [Fact]
     public void Windows_file_identity_layout()
     {
         Assert.Equal(52, System.Runtime.InteropServices.Marshal.SizeOf<Native.Win32.ByHandleInfo>());
