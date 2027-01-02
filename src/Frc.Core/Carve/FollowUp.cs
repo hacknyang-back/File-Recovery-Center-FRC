@@ -301,9 +301,8 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         return true;
     }
 
-    /// <summary>작업 폴더에 꺼내 두고 목록에 올린다. 다 쓰기 전에는 목록에 올리지 않는다.</summary>
-    // Only a single forward gap, on an image. A matching end marker locates a
-    // possible tail. Require exactly one split that verifies every CRC and row.
+    // Images only. Try one arbitrary gap or a bounded set of complete zero-sector
+    // gaps. Require a unique layout and verify all CRCs and compressed rows.
     bool TrySplitPng(Candidate c, List<Extent> live, IReadOnlyList<Extent> bad, IReadOnlyList<Extent> holes,
         ref long budget, CancellationToken ct, string? previous)
     {
@@ -321,6 +320,27 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         for (int gap = 512; gap + size <= n; gap += 512)
         {
             if (!raw.AsSpan(size + gap - 12, 12).SequenceEqual(end)) continue;
+            if (!Unsafe(c.Start, c.Start + size + gap))
+            {
+                if ((budget -= size + gap) < 0) return false;
+                var pieces = NonzeroRuns(raw.AsSpan(0, size + gap), c.Start);
+                if (pieces.Count >= 3 && pieces.Sum(p => p.Length) == size)
+                {
+                    if ((budget -= size) < 0) return false;
+                    int into = 0;
+                    foreach (var part in pieces)
+                    {
+                        raw.AsSpan((int)(part.Start - c.Start), (int)part.Length).CopyTo(buffer.AsSpan(into));
+                        into += (int)part.Length;
+                    }
+                    var multi = PngCheck.Run(buffer, ct);
+                    if (multi.State == CheckState.FullPassed && multi.Checksum)
+                    {
+                        if (winner is not null) return false;
+                        winner = (buffer.ToArray(), multi, pieces.ToArray());
+                    }
+                }
+            }
             for (int split = 512; split <= size - 12; split += 512)
             {
                 ct.ThrowIfCancellationRequested();
@@ -337,11 +357,27 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
         }
         if (winner is not { } w) return false;
         if (previous is not null && Convert.ToHexStringLower(SHA256.HashData(w.Data)) == previous) return false;
-        var reason = "지운 목록의 크기와 두 조각의 PNG 확인 값, 압축 해제 결과가 맞습니다. 원래 연결은 추정입니다.";
+        var reason = $"지운 목록의 크기와 {w.Segments.Length}개 조각의 PNG 확인 값, 압축 해제 결과가 맞습니다. 원래 연결은 추정입니다.";
         Store(new("png", c.Start, []), c.Start + size, w.Data, w.Check with { Reason = reason }, false, ct, w.Segments);
         return true;
     }
 
+    static List<Extent> NonzeroRuns(ReadOnlySpan<byte> data, long origin)
+    {
+        var runs = new List<Extent>();
+        int first = 0;
+        for (int offset = 0; offset + 512 <= data.Length; offset += 512)
+        {
+            if (data.Slice(offset, 512).IndexOfAnyExcept((byte)0) >= 0) continue;
+            if (offset > first) runs.Add(new(origin + first, offset - first));
+            if (runs.Count >= 8) return [];
+            first = offset + 512;
+        }
+        if (first < data.Length) runs.Add(new(origin + first, data.Length - first));
+        return runs;
+    }
+
+    /// <summary>작업 폴더에 꺼내 두고 목록에 올린다. 다 쓰기 전에는 목록에 올리지 않는다.</summary>
     Candidate Store(Shape s, long end, byte[]? bytes, CheckResult check, bool onLive, CancellationToken cancel, IReadOnlyList<Extent>? segments = null)
     {
         long size = end - s.Start;
