@@ -17,6 +17,7 @@ public class InterruptTests
     [InlineData("report")]
     [InlineData("report-shm")]
     [InlineData("report-wal")]
+    [InlineData("report-header")]
     public async Task Interrupted_copies_match_control(string point)
     {
         using var t = new Temp();
@@ -55,12 +56,12 @@ public class InterruptTests
         }
         FileStream LockWal()
         {
-            var f = File.Open(Path.Combine(dir, "job", "job.db-wal"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            var f = File.Open(Path.Combine(dir, "job", point == "report-header" ? "job.db" : "job.db-wal"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
             f.Lock(0, 32);
             return f;
         }
-        using var held = point switch { "report-shm" => HoldIndex(), "report-wal" => LockWal(), _ => null };
-        var release = held is null ? Task.CompletedTask : Task.Run(async () => { await Task.Delay(220); held.Dispose(); });
+        using var held = point switch { "report-shm" => HoldIndex(), "report-wal" or "report-header" => LockWal(), _ => null };
+        var release = held is null ? Task.CompletedTask : Task.Run(async () => { await Task.Delay(point == "report-shm" ? 350 : 1900); held.Dispose(); });
         using var ws = Lab.Workspace(image, Path.Combine(dir, "job"));
         await release;
         var ids = ws.Store.Ids(new Filter { DeletedOnly = true });
