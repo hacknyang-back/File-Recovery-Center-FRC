@@ -16,6 +16,13 @@ $exe = "$root\dist\$name"
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
 if ((Get-Content dist\SHA256SUMS.txt -Raw).Trim() -cne "$hash  $name") { throw 'installer digest' }
 Write-Host "$name $hash"
+# A compiler source annotation can embed the checkout path in an otherwise valid binary.
+$previewBytes = [IO.File]::ReadAllBytes("$root\dist\app\frc-preview.exe")
+foreach ($encoding in @([Text.Encoding]::UTF8, [Text.Encoding]::Unicode)) {
+    if ($encoding.GetString($previewBytes).IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw 'Preview contains an absolute checkout path'
+    }
+}
 Add-Type -AssemblyName System.IO.Compression
 $assembly = [Reflection.Assembly]::ReflectionOnlyLoadFrom($exe)
 $payload = $assembly.GetManifestResourceStream('payload.zip')
