@@ -32,7 +32,8 @@ public sealed record SaveResult(SaveEnd End, string Folder, IReadOnlyList<SavedI
     public int Partial => Items.Count(i => i.Relative is not null && !i.Complete);
     public int Remaining => Requested - Items.Count;
     public string Totals => $"요청 {Requested:N0}개 중 사본 확인 {Confirmed:N0}개, 일부만 읽힘·내용 변경 {Partial:N0}개, 실패 {Failed:N0}개, 중복 제외 {Skipped:N0}개, 미처리 {Remaining:N0}개";
-    public int Saved(Shown s) => Items.Count(i => i.Relative is not null && i.State == s);
+    public int PhotosOnly => Items.Count(i => i.Relative is not null && i.State == Shown.Passed && i.PhotoOnly);
+    public int Saved(Shown s) => Items.Count(i => i.Relative is not null && i.State == s && !(s == Shown.Passed && i.PhotoOnly));
     public int Failed => Items.Count(i => i.Problem is not null);
     public int Renamed => Items.Count(i => i.Relative is not null && i.Renamed);
     public int Risky => Items.Count(i => i.Relative is not null && i.Risky);

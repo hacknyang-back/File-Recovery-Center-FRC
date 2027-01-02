@@ -163,6 +163,11 @@ public class RescueTests
         var result = await new Saver(x, ws).SaveAsync(t["out"], [c.Id], new(), null, default);
         Assert.Equal("사진만 판독", Assert.Single(result.Items).DisplayLabel);
         Assert.Contains("직접 확인할 사본 1개", JobReport.Share(result));
+        Assert.Equal(0, result.Saved(Shown.Passed));
+        Assert.Equal(1, result.PhotosOnly);
+        Assert.Equal((0L, 0L, 0L, 1L), ws.Store.DisplayCounts(true));
+        Assert.Equal(c.Id, Assert.Single(ws.Store.Ids(new Filter { Shown = Shown.Passed, PhotoOnly = true })));
+        Assert.Empty(ws.Store.Ids(new Filter { Shown = Shown.Passed, PhotoOnly = false }));
         Assert.Equal(1, result.Confirmed);
         Assert.Equal(CheckState.FullPassed, Checker.Content(".jpg", photo, default).State);
     }

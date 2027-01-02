@@ -34,7 +34,7 @@ public sealed class HelpPage : Page
             Host.ImagePath = null;
             Shell.Go(new DevicePage(Shell));
         }).Left());
-        Topic("state", "검사 통과, 손상 의심, 확인 못 함은 무슨 뜻인가요", Ui.Row(Ui.Badge(Store.Shown.Passed).At(4, 4, 12, 4), Ui.Say("파일 전체를 검사했고 문제를 찾지 못했습니다.").Middle()), Ui.Row(Ui.Badge(Store.Shown.Suspect).At(4, 4, 12, 4), Ui.Say("일부나 전체가 깨졌을 가능성이 있습니다.").Middle()), Ui.Row(Ui.Badge(Store.Shown.Unknown).At(4, 4, 12, 4), Ui.Say("전체를 검사하지 않았거나 검사할 수 없는 형식입니다.").Middle()), "검사 통과도 지워지기 전과 완전히 같다는 보장은 아닙니다. 사진(JPEG)에는 내용이 맞는지 확인할 값이 들어 있지 않아, 거의 똑같은 사진 조각이 섞이면 드물게 통과할 수 있습니다. 중요한 파일은 직접 열어 확인해 주세요.");
+        Topic("state", "검사 통과, 손상 의심, 확인 못 함은 무슨 뜻인가요", Ui.Row(Ui.Badge(Store.Shown.Passed).At(4, 4, 12, 4), Ui.Say("검사에서 문제를 찾지 못했습니다.").Middle()), Ui.Row(Ui.Badge(Store.Shown.Suspect).At(4, 4, 12, 4), Ui.Say("일부나 전체가 깨졌을 가능성이 있습니다.").Middle()), Ui.Row(Ui.Badge(Store.Shown.Unknown).At(4, 4, 12, 4), Ui.Say("전체를 검사하지 않았거나 검사할 수 없는 형식입니다.").Middle()), "사진만 판독은 큰 사진을 끝까지 읽었지만 제조사 자료는 확인하지 못했다는 뜻입니다. 검사 통과도 지워지기 전과 완전히 같다는 보장은 아닙니다. 사진(JPEG)에는 내용이 맞는지 확인할 값이 들어 있지 않아, 거의 똑같은 사진 조각이 섞이면 드물게 통과할 수 있습니다. 중요한 파일은 직접 열어 확인해 주세요.");
         Topic("ssd", "SSD에서 지운 파일은 왜 찾기 어려운가요", "SSD는 지운 자리를 미리 비워 두는 기능(TRIM)이 있어, 이름은 남아도 내용이 0으로 비어 있을 수 있습니다. 배움터에서 그림으로 볼 수 있습니다.", Ui.Press("배움터 열기", () => Shell.Go(new LearnPage(Shell, "ssd"))).Left());
         Topic("same", "왜 같은 파일이 두 번 보이나요", "이름 기록으로 찾은 것과 내용으로 찾은 것을 따로 보여 주기 때문입니다. 복구냥은 두 결과를 합치지 않습니다. 잘못 합친 파일 하나가 확실하지 않은 파일 둘보다 나쁘기 때문입니다. ⧉ 표시가 있으면 나란히 볼 수 있습니다.");
         Topic("where", "왜 저장할 곳을 마음대로 고를 수 없나요", "찾는 장치와 같은 디스크에 저장하면 아직 되찾지 않은 파일을 덮어쓸 수 있습니다. 그래서 같은 디스크와, 어느 디스크인지 알 수 없는 위치(네트워크 드라이브, 저장소 공간 등)는 막습니다. 이 규칙은 끌 수 없습니다.");

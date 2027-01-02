@@ -41,7 +41,8 @@ public sealed class ResultPage : Page
     internal ListBox TilesBox { get; }
 
     readonly Border _notes;
-    readonly StackPanel _chips = Ui.Row(), _status = Ui.Row(), _side = new();
+    readonly WrapPanel _chips = Ui.Wrap();
+    readonly StackPanel _status = Ui.Row(), _side = new();
     readonly TextBlock _sum = Ui.Say("", 15, bold: true), _sub = Ui.Say("", 13, "Sub"), _busy = Ui.Say("불러오는 중", 13, "Sub");
     readonly Button _go, _check, _fresh;
     readonly CheckBox _suspects;
@@ -53,6 +54,7 @@ public sealed class ResultPage : Page
     readonly ToggleButton _asTiles, _asTable;
     View _view;
     Shown? _shown;
+    bool _photoOnly;
     Node? _node;
     Sort _sort = Sort.Found;
     bool _desc, _tiles, _made;
@@ -391,6 +393,7 @@ public sealed class ResultPage : Page
         return new Filter
         {
             Shown = _shown,
+            PhotoOnly = _shown == Shown.Passed ? _photoOnly : null,
             Kind = _kind.SelectedIndex > 0 ? (FileKind)(_kind.SelectedIndex - 1) : null,
             Text = _search.Text,
             DeletedOnly = _deleted.IsChecked == true,
@@ -430,7 +433,7 @@ public sealed class ResultPage : Page
             var r = await Task.Run(() =>
             {
                 var q = _job.Queries;
-                return (Ids: q.Ids(f, sort, desc), Counts: q.Counts(b.DeletedOnly), Tree: tree ? Plant(q, b, view) : null, Guess: q.Get("guessed_names") == "1", Zero: q.AllZero(), Total: q.Count(), Gaps: _job.Phase == JobPhase.Deep ? null : RecoveryJob.Unseen(q));
+                return (Ids: q.Ids(f, sort, desc), Counts: q.DisplayCounts(b.DeletedOnly), Tree: tree ? Plant(q, b, view) : null, Guess: q.Get("guessed_names") == "1", Zero: q.AllZero(), Total: q.Count(), Gaps: _job.Phase == JobPhase.Deep ? null : RecoveryJob.Unseen(q));
             });
             if (n != _seq)
                 return;
@@ -530,28 +533,32 @@ public sealed class ResultPage : Page
         return top;
     }
 
-    void Chips((long P, long S, long U) c)
+    void Chips((long P, long S, long U, long Photos) c)
     {
         _chips.Children.Clear();
-        void One(Shown s, long n)
+        void One(Shown s, long n, bool photoOnly = false)
         {
-            var chip = Ui.Chip(Ui.Row(Ui.Mark(s).At(r: 6), Ui.Say($"{Candidate.Label(s)} {Text.Count(n)}", 14, Ui.Color(s), true)), _shown == s, on =>
+            var ink = photoOnly ? Shown.Unknown : s;
+            string label = photoOnly ? "사진만 판독" : Candidate.Label(s);
+            var chip = Ui.Chip(Ui.Row(Ui.Mark(ink).At(r: 6), Ui.Say($"{label} {Text.Count(n)}", 14, Ui.Color(ink), true)), _shown == s && _photoOnly == photoOnly, on =>
             {
                 _shown = on ? s : null;
+                _photoOnly = on && photoOnly;
                 Reload();
-            }, $"{Candidate.Label(s)} {Text.Count(n)}개. 누르면 이 상태만 봅니다").Id("Chip" + s);
+            }, $"{label} {Text.Count(n)}개. 누르면 이 상태만 봅니다").Id(photoOnly ? "ChipPhotoOnly" : "Chip" + s);
             _chips.Children.Add(chip);
         }
 
         One(Shown.Passed, c.P);
+        if (c.Photos > 0 || _photoOnly) One(Shown.Passed, c.Photos, true);
         One(Shown.Suspect, c.S);
         One(Shown.Unknown, c.U);
     }
 
-    void Notes(bool guess, long zero, (long P, long S, long U) c, string? gaps)
+    void Notes(bool guess, long zero, (long P, long S, long U, long Photos) c, string? gaps)
     {
         var col = new StackPanel();
-        long all = c.P + c.S + c.U;
+        long all = c.P + c.S + c.U + c.Photos;
         if (_job.Plan.Practice)
         {
             var row = Ui.Wrap(Ui.Say("연습 중입니다. 미리보기와 상태를 살펴본 다음 정답과 견주어 보세요.").Middle(), Ui.Press("정답 보기", Answers, "Link").Id("Answers"));
@@ -690,7 +697,7 @@ public sealed class ResultPage : Page
             int n = _seq;
             long? looking = _now?.Id;
             await Refill();
-            var r = await Task.Run(() => (Counts: _job.Queries.Counts(f.DeletedOnly), Now: _job.Queries.CountOf(f), Fresh: looking is { } id ? _job.Queries.Find(id) : null));
+            var r = await Task.Run(() => (Counts: _job.Queries.DisplayCounts(f.DeletedOnly), Now: _job.Queries.CountOf(f), Fresh: looking is { } id ? _job.Queries.Find(id) : null));
             if (n != _seq)
                 return;
             Chips(r.Counts);

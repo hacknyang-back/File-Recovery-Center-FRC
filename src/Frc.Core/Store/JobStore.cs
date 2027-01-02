@@ -6,6 +6,7 @@ namespace HackNyang.Frc.Store;
 public sealed record Filter
 {
     public Shown? Shown { get; init; }
+    public bool? PhotoOnly { get; init; }
     public FileKind? Kind { get; init; }
     public string? Text { get; init; }
     public bool DeletedOnly { get; init; }
@@ -322,6 +323,8 @@ public sealed class JobStore : IDisposable
 
         if (f.Shown is { } s)
             And("shown=?", s);
+        if (f.PhotoOnly is { } only)
+            And("(shown=0 AND (marks & ?)<>0)=?", (int)Mark.OpaqueMetadata, only ? 1 : 0);
         if (f.Kind is { } k)
             And("kind=?", k);
         if (!string.IsNullOrWhiteSpace(f.Text))
@@ -413,6 +416,12 @@ public sealed class JobStore : IDisposable
             _db.Run("UPDATE candidate SET selected=? WHERE id=?", on, id);
     });
     public long[] SelectedIds() => [.. _db.Query("SELECT id FROM candidate WHERE selected=1 ORDER BY id", r => r.Int(0))];
+    public (long P, long S, long U, long Photos) DisplayCounts(bool deletedOnly = false) =>
+        _db.Query($@"SELECT COUNT(CASE WHEN shown=0 AND (marks & {(int)Mark.OpaqueMetadata})=0 THEN 1 END),
+            COUNT(CASE WHEN shown=1 THEN 1 END), COUNT(CASE WHEN shown=2 THEN 1 END),
+            COUNT(CASE WHEN shown=0 AND (marks & {(int)Mark.OpaqueMetadata})<>0 THEN 1 END)
+            FROM candidate{(deletedOnly ? " WHERE deleted=1" : "")}", r => (r.Int(0), r.Int(1), r.Int(2), r.Int(3)))[0];
+
     public (long Passed, long Suspect, long Unknown) Counts(bool deletedOnly = false) => _db.Query($"SELECT COALESCE(SUM(shown=0),0),COALESCE(SUM(shown=1),0),COALESCE(SUM(shown=2),0) FROM candidate{(deletedOnly ? " WHERE deleted=1" : "")}", r => (r.Int(0), r.Int(1), r.Int(2)))[0];
     public Dictionary<FileKind, long> KindCounts(Filter f)
     {

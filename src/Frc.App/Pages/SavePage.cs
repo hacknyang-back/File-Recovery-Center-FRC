@@ -267,6 +267,8 @@ public sealed class SavePage : Page
         var counts = Ui.Wrap();
         foreach (var s in Enum.GetValues<Shown>())
             counts.Children.Add(Ui.Badge(s, $"{Candidate.Label(s)} {Text.Count(r.Saved(s))}개", 17).At(r: 28));
+        if (r.PhotosOnly > 0)
+            counts.Children.Add(Ui.Badge(Shown.Unknown, $"사진만 판독 {Text.Count(r.PhotosOnly)}개", 17));
         col.Children.Add(Ui.Card(Ui.Col(counts.At(b: 8), Ui.Say($"저장하지 못함 {Text.Count(r.Failed)}개, 이름을 바꿔 저장 {Text.Count(r.Renamed)}개{(r.Skipped > 0 ? $", 내용이 같아 건너뜀 {Text.Count(r.Skipped)}개" : "")}, 걸린 시간 {Text.Took(r.Took)}", 14, "Sub"), Ui.Say(r.Folder, 13, "Sub").At(t: 4))).At(b: 12));
         if (r.Message is not null)
             col.Children.Add(Ui.Note(r.Message, "Suspect").At(b: 10));
