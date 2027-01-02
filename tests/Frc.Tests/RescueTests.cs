@@ -162,6 +162,7 @@ public class RescueTests
         Assert.Equal("사진만 판독", saved.DisplayLabel);
         var result = await new Saver(x, ws).SaveAsync(t["out"], [c.Id], new(), null, default);
         Assert.Equal("사진만 판독", Assert.Single(result.Items).DisplayLabel);
+        Assert.Contains("직접 확인할 사본 1개", JobReport.Share(result));
         Assert.Equal(1, result.Confirmed);
         Assert.Equal(CheckState.FullPassed, Checker.Content(".jpg", photo, default).State);
     }
