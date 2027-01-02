@@ -728,6 +728,26 @@ public class FollowTests
         Assert.True(allowed > 200 && stopped > 200, $"{allowed} {stopped}");
     }
 
+    [Fact]
+    public void Bench_matches_inputs_across_parallel_runs()
+    {
+        var a = new InputEvidence("1", "raw", "aa", "bb", 1, 2, "aa");
+        var b = new InputEvidence("2", "raw", "cc", "dd", 0, 0, "cc");
+        static Report Pair(params InputEvidence[] values) => new()
+        {
+            Images = 2, Inputs = [.. values], Formats = { ["pdf"] = new Tally { Findable = 1 } }
+        };
+        var floor = Pair(a, b);
+        Assert.Empty(Arena.Judge(Pair(b, a), floor));
+        Assert.Empty(Arena.Judge(Pair(a, b), Pair()));
+        Assert.NotEmpty(Arena.Judge(Pair(), floor));
+        Assert.NotEmpty(Arena.Judge(Pair(a, a), null));
+        Assert.NotEmpty(Arena.Judge(Pair(a with { AfterSha256 = "cc" }, b), null));
+        Assert.NotEmpty(Arena.Judge(Pair(a with { TruthSha256 = "dd" }, b), floor));
+        Assert.NotEmpty(Arena.Judge(Pair(a with { ImageSha256 = "cc", AfterSha256 = "cc" }, b), floor));
+        Assert.NotEmpty(Arena.Judge(Pair(a with { PdfWhole = 1 }, b), floor));
+    }
+
     // ── 채점의 끝내는 값 ──
     [Fact]
     public void 채점은_거짓_통과가_아니어도_나빠지면_실패로_끝난다()

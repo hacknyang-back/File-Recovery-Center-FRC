@@ -165,8 +165,17 @@ static class Arena
             wrong.Add($"끝까지 가지 못한 작업 {now.Unfinished}개");
         if (now.FalsePass > (before?.FalsePass ?? 0))
             wrong.Add($"틀린 내용에 검사 통과가 붙은 파일 {now.FalsePass}개 (기준 {before?.FalsePass ?? 0}개)");
+        if (now.Inputs.Count > 0 && (now.Inputs.Count != now.Images ||
+            now.Inputs.Select(x => x.Label).Distinct(StringComparer.Ordinal).Count() != now.Images ||
+            now.Inputs.Any(x => x.ImageSha256 != x.AfterSha256)))
+            wrong.Add("입력 근거의 개수·식별자 또는 원본 해시가 맞지 않습니다.");
         if (before is null)
             return wrong;
+        // Legacy floors have no per-image hashes. Keep their count checks intact.
+        if (before.Inputs.Count > 0 && (before.Inputs.Count != before.Images ||
+            !before.Inputs.OrderBy(x => x.Label, StringComparer.Ordinal)
+                .SequenceEqual(now.Inputs.OrderBy(x => x.Label, StringComparer.Ordinal))))
+            wrong.Add("기준과 이미지·정답·PDF 대상이 다릅니다. Inputs를 씨앗별로 대조하세요.");
         if ((now.Images, now.Set) != (before.Images, before.Set))
             wrong.Add($"기준과 다른 이미지로 채점했습니다. 지금 {now.Set}, 기준 {before.Set}");
         void Less(string what, int a, int b)

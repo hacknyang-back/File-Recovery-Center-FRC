@@ -24,6 +24,8 @@ public sealed class Sqlite : IDisposable
     [DllImport(Dll), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern IntPtr sqlite3_errmsg(IntPtr db);
     [DllImport(Dll), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int sqlite3_extended_errcode(IntPtr db);
+    [DllImport(Dll), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern int sqlite3_busy_timeout(IntPtr db, int ms);
     [DllImport(Dll), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
@@ -205,7 +207,11 @@ public sealed class Sqlite : IDisposable
             byte[] b = Utf8(sql);
             int rc = sqlite3_prepare_v2(_db, b, b.Length, out var h, IntPtr.Zero);
             if (rc != OK)
-                throw new SqliteException(rc, Message());
+            {
+                // Keep the primary code and stop. Never replay a failed write or clear WAL files.
+                int detail = sqlite3_extended_errcode(_db);
+                throw new SqliteException(rc, $"{Message()} (prepare, extended={detail})");
+            }
             bool keep = !_cache.ContainsKey(sql) && _cache.Count < 128;
             st = new Statement
             {
