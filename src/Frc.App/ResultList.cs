@@ -12,9 +12,9 @@ public sealed class ResultRow(ResultList list, int index, Candidate c) : INotify
     public Candidate C { get; private set; } = c;
     public string Name => C.NameState == NameState.None ? Saver.SuggestedName(C) : JobReport.SafeText(C.Name);
     public FontStyle Slant => C.NameState == NameState.None ? FontStyles.Italic : FontStyles.Normal;
-    public string Label => Candidate.Label(C.Shown);
-    public Geometry Shape => Ui.Shape(C.Shown);
-    public Brush Ink => (Brush)Application.Current.Resources[Ui.Color(C.Shown)];
+    public string Label => C.DisplayLabel;
+    public Geometry Shape => Ui.Shape(C.PhotoOnly ? Shown.Unknown : C.Shown);
+    public Brush Ink => (Brush)Application.Current.Resources[Ui.Color(C.PhotoOnly ? Shown.Unknown : C.Shown)];
     public string SizeText => Text.Size(C.Size);
     public string When => C.Modified?.ToString("yyyy-MM-dd HH:mm") ?? "";
     public string Folder => C.NameState == NameState.None ? "" : JobReport.SafeText(C.Folder.Length == 0 ? "/" : C.Folder);

@@ -224,7 +224,7 @@ public static class JpegCheck
             return CheckResult.Unsure(Tool, "첫 사진은 끝까지 맞지만, 여러 장을 묶은 파일인데 뒤에 이어져야 할 사진이 없습니다. 뒤가 잘렸을 수 있습니다.", Info(s));
         if (s.Doubt is { } why)
             return CheckResult.Unsure(Tool, why + " " + extra, Info(s));
-        return extra.Length == 0 ? r : r with { Reason = "큰 사진을 끝까지 읽었습니다. " + extra };
+        return extra.Length == 0 ? r : r with { Reason = "큰 사진을 끝까지 읽었습니다. " + extra, OpaqueMetadata = s.Unseen > 0 };
     }
 
     /// <summary>Exif 안의 작은 미리보기도 끝까지 풀어 본다. 큰 사진이 멀쩡해도 여기가 깨졌으면 파일의 일부가 다른 내용으로 바뀐 것이다.</summary>

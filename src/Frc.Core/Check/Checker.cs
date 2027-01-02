@@ -81,6 +81,7 @@ public sealed class Checker(EngineCatalog engines, Extractor extractor, Workspac
             };
         }
 
+        if (r.OpaqueMetadata) ws.Store.AddMarks(c.Id, Mark.OpaqueMetadata);
         var (state, reason) = ws.Store.SetCheck(c.Id, r.State, r.Reason, r.Tool, r.Raw, r.Checksum); // 자리 표시까지 따진 결론은 목록이 낸다
         r = r with
         {

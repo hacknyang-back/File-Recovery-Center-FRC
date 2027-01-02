@@ -17,6 +17,8 @@ public enum SaveEnd
 
 public sealed record SavedItem(long Id, string Name, string Folder, long Size, Shown State, string? Reason, string? Relative, string? Sha256, bool Renamed, bool Risky, string? Problem, string? SameAs, bool Unmarked = false)
 {
+    public bool PhotoOnly { get; init; }
+    public string DisplayLabel => PhotoOnly && State == Shown.Passed ? "사진만 판독" : Candidate.Label(State);
     public bool Complete { get; init; } = true;
     public string? Source { get; init; }
     public long Offset { get; init; } = -1;

@@ -73,7 +73,7 @@ public static class JobReport
 
         var b = new StringBuilder("상태,원래 이름,원래 위치,크기(바이트),저장한 이름,SHA-256,설명,찾은 방법,시작 바이트,사본 대조\r\n");
         foreach (var i in r.Items)
-            b.Append(string.Join(',', C(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : Candidate.Label(i.State)), C(i.Name), C(i.Folder), i.Size.ToString(CultureInfo.InvariantCulture), C(i.Relative), C(i.Sha256), C(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason)), C(i.Source), i.Offset < 0 ? "" : i.Offset.ToString(CultureInfo.InvariantCulture), C(i.Relative is null ? "" : i.Complete ? "일치" : "일부 또는 변경"))).Append("\r\n");
+            b.Append(string.Join(',', C(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : i.DisplayLabel), C(i.Name), C(i.Folder), i.Size.ToString(CultureInfo.InvariantCulture), C(i.Relative), C(i.Sha256), C(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason)), C(i.Source), i.Offset < 0 ? "" : i.Offset.ToString(CultureInfo.InvariantCulture), C(i.Relative is null ? "" : i.Complete ? "일치" : "일부 또는 변경"))).Append("\r\n");
         return b.ToString();
     }
 
@@ -112,7 +112,7 @@ public static class JobReport
         b.Append("<p class=note>\"검사 통과\"는 검사에서 문제를 찾지 못했다는 뜻이며, 지워지기 전과 완전히 같다는 보장은 아닙니다. 중요한 파일은 직접 열어 확인해 주세요.</p>");
         b.Append("<h2>파일</h2><table><tr><th>상태</th><th>저장한 이름</th><th>원래 위치</th><th>크기</th><th>설명</th></tr>");
         foreach (var i in r.Items.Take(MaxRows))
-            b.Append($"<tr><td>{H(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : Candidate.Label(i.State))}</td><td>{H(i.Relative ?? i.Name)}{(expert && i.Sha256 is not null ? $"<div class=mono>{H(i.Sha256)}</div>" : "")}</td><td>{H(i.Folder.Length == 0 ? "/" : i.Folder)}</td><td>{H(Text.Size(i.Size))}</td><td>{H(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason))}</td></tr>");
+            b.Append($"<tr><td>{H(i.Relative is null ? i.SameAs is null ? "저장하지 못함" : "건너뜀" : i.DisplayLabel)}</td><td>{H(i.Relative ?? i.Name)}{(expert && i.Sha256 is not null ? $"<div class=mono>{H(i.Sha256)}</div>" : "")}</td><td>{H(i.Folder.Length == 0 ? "/" : i.Folder)}</td><td>{H(Text.Size(i.Size))}</td><td>{H(i.Problem ?? (i.SameAs is { } s ? "내용이 같은 파일을 이미 저장했습니다: " + s : i.Reason))}</td></tr>");
         b.Append("</table>");
         if (r.Items.Count > MaxRows)
             b.Append($"<p>여기에는 {Text.Count(MaxRows)}개까지만 적었습니다. 전체 목록은 함께 저장한 CSV 파일에 있습니다.</p>");

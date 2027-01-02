@@ -53,7 +53,7 @@ public sealed class LookPage : Page
     public override void Leave() => _life.Cancel();
     static string Compare(Candidate a, Candidate b)
     {
-        static string One(string side, Candidate c) => $"{side}은 {(c.NameState == NameState.None ? "원래 이름이 없고" : "원래 이름이 있고")} \"{Candidate.Label(c.Shown)}\"입니다.";
+        static string One(string side, Candidate c) => $"{side}은 {(c.NameState == NameState.None ? "원래 이름이 없고" : "원래 이름이 있고")} \"{c.DisplayLabel}\"입니다.";
         if (a.Start != b.Start || a.Start < 0)
             return a.Size == b.Size && a.Sha256 is { Length: 64 } && a.Sha256 == b.Sha256
                 ? "크기와 SHA-256이 같습니다. 서로 다른 위치와 이름은 그대로 남습니다."
@@ -227,9 +227,10 @@ public sealed class LookPage : Page
         if (c.NameState == NameState.None)
             name.ToolTip = "원래 이름을 찾지 못해 복구냥이 지은 이름입니다.";
         col.Children.Add(name);
-        col.Children.Add(Ui.Badge(c.Shown).At(b: 4));
+        col.Children.Add(Ui.Badge(c.PhotoOnly ? Shown.Unknown : c.Shown, c.DisplayLabel).At(b: 4));
         col.Children.Add(Ui.Say(c.Shown switch
         {
+            Shown.Passed when c.PhotoOnly => "사진은 읽었지만 제조사 자료는 확인하지 못했어요.",
             Shown.Passed => "내용을 끝까지 읽었어요",
             Shown.Suspect => "손상 징후가 있어요",
             _ => c.State is CheckState.SamplePassed or CheckState.PreviewOnly ? "일부만 확인돼요" : "확인이 더 필요해요"

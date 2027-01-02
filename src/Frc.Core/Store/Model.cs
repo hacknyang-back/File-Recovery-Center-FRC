@@ -76,7 +76,8 @@ public enum Mark
     CarvedOnLive = 2048,
     PossibleEarlierRevision = 4096,
     PdfLengthConflict = 8192,
-    PdfAmbiguousTail = 16384
+    PdfAmbiguousTail = 16384,
+    OpaqueMetadata = 32768
 }
 
 public readonly record struct Extent(long Start, long Length);
@@ -115,6 +116,8 @@ public sealed class Candidate
     public bool Selected { get; set; }
     public string? Saved { get; set; }
     public Shown Shown => Of(State);
+    public bool PhotoOnly => Shown == Shown.Passed && Marks.HasFlag(Mark.OpaqueMetadata);
+    public string DisplayLabel => PhotoOnly ? "사진만 판독" : Label(Shown);
     /// <summary>이름 기록이 아니라 내용으로 찾았는지.</summary>
     public bool Carved => Engine is Engine.PhotoRec or Engine.Structure;
     public string Extension => Path.GetExtension(Name).ToLowerInvariant();

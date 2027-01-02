@@ -53,6 +53,6 @@ public sealed record SaveReceipt(long Id, string Relative, long Size, string Has
     internal SavedItem Item(Candidate c) => new(c.Id, c.Name, c.Folder, Size, State, Reason, Relative, Hash,
         c.NameState != NameState.None && Path.GetFileName(Relative) != c.Name, SafeNames.IsRisky(Relative), null, null, Unmarked)
     {
-        Complete = Complete, Source = c.Engine.ToString(), Offset = c.Start
+        Complete = Complete, Source = c.Engine.ToString(), Offset = c.Start, PhotoOnly = c.PhotoOnly
     };
 }

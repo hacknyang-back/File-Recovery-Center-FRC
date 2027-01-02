@@ -398,6 +398,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
             }
 
         var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = (SafeNames.IsRisky(name) ? Mark.Risky : 0) | (onLive ? Mark.CarvedOnLive : 0) };
+        if (check.OpaqueMetadata) c.Marks |= Mark.OpaqueMetadata;
         if (s.RepeatingTail) c.Marks |= Mark.PdfAmbiguousTail;
         ws.Store.Transaction(() =>
         {
