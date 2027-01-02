@@ -6,7 +6,7 @@ namespace HackNyang.Frc.Carve;
 
 /// <summary>구조를 끝까지 따라가 찾은 파일. 끝이 될 수 있는 자리가 여럿이면 더 그럴듯한 것부터 적는다. 내용이 온전한지는 아직 모른다.</summary>
 /// <param name="Doubt">구조가 맞는 가장 뒤의 끝을 골랐지만, 그 뒤에도 이 파일의 것일 수 있는 끝 표시가 더 있다. 통과라고 하지 않는다.</param>
-public sealed record Shape(string Ext, long Start, IReadOnlyList<long> Ends, bool Doubt = false);
+public sealed record Shape(string Ext, long Start, IReadOnlyList<long> Ends, bool Doubt = false, bool RepeatingTail = false);
 
 /// <summary>한 번에 하는 일의 한도에 걸려 다 따라가지 못했으면 Limited가 참이다. 그러면 "다 봤다"고 말하지 않는다.</summary>
 public sealed record ScanResult(IReadOnlyList<Shape> Shapes, IReadOnlyList<Extent> Unread, bool Limited);
@@ -166,6 +166,21 @@ public sealed class StructureScan(ReadAt read, long length)
         {
             _limited = true;
         }
+    }
+
+    // A line break after %%EOF can equally be the start of recurring slack.
+    // A period is evidence of ambiguity only. It never establishes the true length.
+    bool RepeatsAcrossLine(long end, long limit)
+    {
+        const int count = 192;
+        if (limit - end < count) return false;
+        Spend(count);
+        Span<byte> data = stackalloc byte[count];
+        for (int i = 0; i < count; i++) data[i] = (byte)_w.Byte(end + i);
+        if (data.IndexOfAnyExcept((byte)10, (byte)13, (byte)0) < 0) return false;
+        for (int p = 2; p <= count / 4; p++)
+            if (data[p..].SequenceEqual(data[..^p])) return true;
+        return false;
     }
 
     /// <summary>JPEG. 조각을 건너뛰며 가고, 그림 자료(SOS 뒤)에서는 진짜 표시가 나올 때까지 읽는다.</summary>
@@ -362,7 +377,7 @@ public sealed class StructureScan(ReadAt read, long length)
             int a = end < limit ? _w.Byte(end) : -1, b = end + 1 < limit ? _w.Byte(end + 1) : -1;
             long line = a == 13 && b == 10 ? 2 : a is 13 or 10 ? 1 : 0;
             if (_found.Count < MaxShapes)
-                _found.Add(new Shape("pdf", start, line > 0 ? [end + line, end] : [end], more));
+                _found.Add(new Shape("pdf", start, line > 0 ? [end + line, end] : [end], more, line > 0 && RepeatsAcrossLine(end, limit)));
             else
                 _limited = true;
         }

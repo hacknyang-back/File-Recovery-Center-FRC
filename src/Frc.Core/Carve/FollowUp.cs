@@ -78,7 +78,16 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
                 starts.TryGetValue(s.Start, out var old);
                 if (s.Ext == "pdf" && s.Doubt && old is not null && ends.Contains(s.Start + old.Size))
                     ws.Store.AddMarks([(old.Id, Mark.PossibleEarlierRevision)]);
-                // PDF의 끝 줄바꿈은 바이트만으로 가릴 수 없으므로 PhotoRec의 것을 믿는다. 여러 장 묶음 사진은 가장 긴 끝과 같을 때만 같은 파일이다.
+                bool ambiguous = s.RepeatingTail && !s.Doubt && ends.Count == 2 &&
+                    !Touches(scan.Unread, ends[1], ends[1] + 192) && !Touches(unread, ends[1], ends[1] + 192) &&
+                    !ws.Store.HasPdfLength(s.Start, ends[1] - s.Start, ends[0] - s.Start);
+                if (ambiguous && old is { Runs.Count: 1 } && ends.Contains(s.Start + old.Size))
+                {
+                    ws.Store.AddMarks([(old.Id, Mark.PdfAmbiguousTail)]);
+                    // Keep PhotoRec's bytes and validate the other possible end independently.
+                    ends.Remove(s.Start + old.Size);
+                }
+                // With no conflicting evidence keep the original ending.
                 if (old is not null && old.Runs.Count == 1 && (s.Ext == "pdf" ? ends.Contains(s.Start + old.Size) : s.Start + old.Size == ends[0]))
                 {
                     outer = (s.Start + old.Size, Once(() => Passed(old.Id, cancel)));
@@ -123,13 +132,13 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
 
                 if (Free() is long free && free - size < Reserve)
                     return End(CarveEnd.OutOfSpace);
-                var c = Store(s, end, bytes, check, onLive, cancel);
+                var c = Store(s with { RepeatingTail = ambiguous }, end, bytes, check, onLive, cancel);
                 if (c.Id == 0)
                     continue; // 두 번째로 읽은 내용이 달랐다
                 outer = (end, () => Task.FromResult(shown == Shown.Passed));
                 if (was is null)
                     added++;
-                else if (replace && ws.Store.Replace(was.Id, c.Id, Saving))
+                else if (!ambiguous && replace && ws.Store.Replace(was.Id, c.Id, Saving))
                     replaced++;
                 else
                 {
@@ -389,6 +398,7 @@ public sealed class FollowUp(SourceReader src, Workspace ws, Checker checker)
             }
 
         var c = new Candidate { Engine = Engine.Structure, Name = name, Kind = Kinds.Of(name), NameState = NameState.None, Deleted = true, Size = size, Start = s.Start, Stage = rel, Marks = (SafeNames.IsRisky(name) ? Mark.Risky : 0) | (onLive ? Mark.CarvedOnLive : 0) };
+        if (s.RepeatingTail) c.Marks |= Mark.PdfAmbiguousTail;
         ws.Store.Transaction(() =>
         {
             ws.Store.Add([(c, segments ?? [new Extent(s.Start, size)])]);

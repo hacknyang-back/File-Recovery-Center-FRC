@@ -211,11 +211,16 @@ public sealed class JobStore : IDisposable
     }
 
     public void SetMedia(long id, DateTime? taken, string? camera, int w, int h, double duration, string? codec) => _db.Run("UPDATE candidate SET taken=?, camera=?, width=?, height=?, duration=?, codec=? WHERE id=?", Unix(taken), camera, w, h, duration, codec, id);
+    internal bool HasPdfLength(long start, long shorter, long longer) =>
+        _db.Scalar<long>("SELECT EXISTS(SELECT 1 FROM candidate WHERE start=? AND size IN (?,?) AND ext='.pdf' AND engine IN (1,3) AND (marks&1031)=0)", start, shorter, longer) != 0;
+
     void WeighRevision(string only, params object?[] args)
     {
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&4096" + only,
             ["뒤쪽 문서 기록과 연결이 맞지 않습니다. 열리는 이전 판일 수 있어요.", .. args]);
 
+        _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&16384" + only,
+            ["PDF 끝 줄바꿈이 뒤쪽의 반복 자료와 이어집니다. 문서가 열려도 마지막 바이트의 위치는 확인할 수 없습니다.", .. args]);
         _db.Run("UPDATE candidate SET state=3, shown=2, reason=? || ' ' || COALESCE(reason,'') WHERE state=4 AND marks&8192" + only,
             ["같은 위치의 PDF 크기 기록보다 1~2바이트 깁니다. 끝 줄바꿈이 원래 파일에 포함됐는지 확인할 수 없습니다.", .. args]);
     }
