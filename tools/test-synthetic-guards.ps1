@@ -24,6 +24,7 @@ $held = $false
 try {
     try { $held = $lock.WaitOne(7200000) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (!$held) { throw 'Busy' }
+    Write-Host ("Starting guards " + (Get-Date -Format o))
     dotnet restore tests/Frc.Tests -p:SyntheticOnly=true -m:2
     if ($LASTEXITCODE) { throw 'restore' }
     $missed = 0
@@ -57,6 +58,6 @@ try {
     }
     if ($missed) { throw "undetected=$missed" }
 } finally {
-    if ($held) { $lock.ReleaseMutex() }
+    if ($held) { $lock.ReleaseMutex(); Write-Host ("Finished guards " + (Get-Date -Format o)) }
     $lock.Dispose()
 }

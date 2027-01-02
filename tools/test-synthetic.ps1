@@ -39,6 +39,6 @@ try {
     [xml]$trx = Get-Content "$run\results.trx" -Raw -Encoding UTF8
     if (!$trx.TestRun.ResultSummary.Counters.passed -or [int]$trx.TestRun.ResultSummary.Counters.passed -lt 1) { throw 'No passing tests' }
 } finally {
-    if ($held) { $lock.ReleaseMutex() }
+    if ($held) { $lock.ReleaseMutex(); Write-Host ("Finished " + $Mode + " " + (Get-Date -Format o)) }
     $lock.Dispose()
 }
