@@ -48,7 +48,11 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
         [".wmv"] = "asf",
         [".flv"] = "flv"
     };
-    readonly Dictionary<(long, int, int, int), (Picture? P, long Used)> _have = [];
+    readonly record struct ContentKey(string Hash, long Size, string Extension, int Side, int At, int Parts);
+    readonly Dictionary<(long, int, int, int), (Picture? P, long Used, ContentKey? Content)> _have = [];
+    readonly Dictionary<Picture, int> _owners = new(ReferenceEqualityComparer.Instance);
+    long _bytes;
+    Picture? Shared(ContentKey key) => _have.Values.FirstOrDefault(v => v.Content == key && v.P is not null).P;
     readonly SemaphoreSlim _slots = new(3, 3);
     readonly CancellationTokenSource _life = new();
     long _clock;
@@ -71,7 +75,7 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
         lock (_have)
             if (_have.TryGetValue(key, out var h))
             {
-                _have[key] = (h.P, ++_clock);
+                _have[key] = (h.P, ++_clock, h.Content);
                 return h.P;
             }
 
@@ -85,17 +89,30 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
                 lock (_have)
                     if (_have.TryGetValue(key, out var h))
                         return h.P;
-                var p = await Make(c, side, at, parts, ct.Token).ConfigureAwait(false);
+                ContentKey? content = null;
+                var p = await Make(c, side, at, parts, ct.Token, key => content = key).ConfigureAwait(false);
                 lock (_have)
                 {
-                    _have[key] = (p, ++_clock);
-                    long used = _have.Values.Sum(x => x.P?.Bgr.LongLength ?? 0);
-                    if (_have.Count > KeepCount || used > 80L << 20)
+                    if (ct.IsCancellationRequested) return null;
+                    if (_have.TryGetValue(key, out var existing)) return existing.P;
+                    if (content is { } identity) p = Shared(identity) ?? p;
+                    if (p is not null)
+                    {
+                        int owners = _owners.GetValueOrDefault(p);
+                        if (owners == 0) _bytes += p.Bgr.LongLength;
+                        _owners[p] = owners + 1;
+                    }
+                    _have[key] = (p, ++_clock, content);
+                    if (_have.Count > KeepCount || _bytes > 80L << 20)
                         foreach (var entry in _have.OrderBy(x => x.Value.Used).ToList())
                         {
                             _have.Remove(entry.Key);
-                            used -= entry.Value.P?.Bgr.LongLength ?? 0;
-                            if (used <= 64L << 20 && _have.Count <= KeepCount * 3 / 4) break;
+                            if (entry.Value.P is { } old && --_owners[old] == 0)
+                            {
+                                _owners.Remove(old);
+                                _bytes -= old.Bgr.LongLength;
+                            }
+                            if (_bytes <= 64L << 20 && _have.Count <= KeepCount * 3 / 4) break;
                         }
                 }
 
@@ -120,7 +137,7 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
         }
     }
 
-    async Task<Picture?> Make(Candidate c, int side, int at, int parts, CancellationToken cancel)
+    async Task<Picture?> Make(Candidate c, int side, int at, int parts, CancellationToken cancel, Action<ContentKey> remember)
     {
         var ws = job.Ws;
         string file, dir = ws.EngineDir("thumb");
@@ -139,8 +156,18 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
             {
                 string rel = $@"cache\{c.Id}-{Guid.NewGuid():N}.dat";
                 temp = ws.Full(rel);
+                Extracted copy;
                 await using (var f = ws.Root.Create(rel))
-                    await job.Extractor.CopyAsync(c, f, null, cancel).ConfigureAwait(false);
+                    copy = await job.Extractor.CopyAsync(c, f, null, cancel).ConfigureAwait(false);
+                // Never share by a guessed name, offset or database hash. Only a complete
+                // fresh read may reuse a decoded image with the same rendering options.
+                if (copy.Complete && copy.Size == c.Size && copy.Sha256.Length == 64)
+                {
+                    var identity = new ContentKey(copy.Sha256, c.Size, c.Extension, side, at, parts);
+                    remember(identity);
+                    lock (_have)
+                        if (Shared(identity) is { } same) return same;
+                }
                 file = temp;
             }
 
@@ -267,7 +294,7 @@ public sealed class Thumbs(RecoveryJob job) : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _life.Cancel();
-        lock (_have) _have.Clear();
+        lock (_have) { _have.Clear(); _owners.Clear(); _bytes = 0; }
         for (int i = 0; i < 100 && Volatile.Read(ref _running) > 0; i++)
             await Task.Delay(100).ConfigureAwait(false);
     }
