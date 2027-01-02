@@ -4,6 +4,7 @@ using System.Windows.Media.Imaging;
 using HackNyang.Frc.Carve;
 using HackNyang.Frc.Check;
 using HackNyang.Frc.Jobs;
+using HackNyang.Frc.Lab.Bench;
 using HackNyang.Frc.Store;
 
 namespace HackNyang.Frc.Tests;
@@ -128,6 +129,18 @@ public class RescueTests
         }
     }
 
+    [EngineFact]
+    public void Used_palette_loss_with_trailing_padding()
+    {
+        using var t = new Temp();
+        var clips = Making.Clips(Lab.Engines.Ffmpeg, t["clips"]);
+        var scene = Corpus.Make(34, t.Path, clips);
+        var damaged = Assert.Single(scene.Files, f => f.Ext == "gif" && !f.Whole && f.Start == 3144192);
+        byte[] bytes = File.ReadAllBytes(scene.Image).AsSpan((int)damaged.Start, (int)damaged.Size).ToArray();
+        Assert.Equal(-1, bytes.AsSpan(1024, 512).IndexOfAnyExcept((byte)0));
+        Assert.NotEqual(CheckState.FullPassed, GifCheck.Run(bytes).State);
+    }
+
     [Fact]
     public void Used_palette_sector_wiped_inside_animation()
     {
@@ -139,6 +152,9 @@ public class RescueTests
         var result = GifCheck.Run(bytes);
         Assert.NotEqual(CheckState.FullPassed, result.State);
         Assert.Contains("색표", result.Reason);
+        // A single referenced black entry followed by unused padding is legitimate.
+        bytes.AsSpan(1536, 13 + Frame(42).Length + 10 + 768 - 1536).Clear();
+        Assert.Equal(CheckState.FullPassed, GifCheck.Run(bytes).State);
     }
 
     [Fact]
